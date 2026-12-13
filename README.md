@@ -2,6 +2,8 @@
 
 Windows x64 离线桌面工具，用于读取 Football Manager 27 生涯存档，比较球员、筛选候选名单和估算引援成本。支持修改属性和身价并另存副本。
 
+本工具由 **GPT-6.3 Astra** 生成。
+
 [下载便携版](https://github.com/JeffHu1998/fm27-editor/releases/latest) · [版本记录](CHANGELOG.md) · [MIT 许可证](LICENSE) · [第三方说明](NOTICE.md)
 
 球员评分算法基于哔哩哔哩（Bilibili）UP 主 **[Charlotte1010202](https://space.bilibili.com/119659)** 分享的「球员属性强度排行」。 [查看评分方法](#评分)
