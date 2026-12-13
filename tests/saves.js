@@ -1,0 +1,167 @@
+'use strict'
+// Local integration test. No game data is bundled or sent anywhere.
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const assert = require('node:assert/strict')
+const { open, saveCopy } = require('../core/archive')
+const { parse } = require('../core/reader')
+const { Roster } = require('../core/roster')
+const { managedSquad, importLists } = require('../core/collections')
+const { savedCandidates } = require('../core/candidates')
+const dir =
+  process.argv[2] ||
+  path.join(os.homedir(), 'Documents', 'Sports Interactive', 'Football Manager 27', 'games')
+function verify(file, roundtrip) {
+  const start = performance.now()
+  const raw = fs.readFileSync(path.join(dir, file))
+  const { bytes, entries } = open(raw)
+  const { players, stats, date } = parse(bytes)
+  const roster = new Roster(players, bytes)
+  const groups = savedCandidates(raw, entries, roster.byId)
+  for (const { info, members } of groups) {
+    roster.setPool(info.pool, members)
+    assert.equal(roster.query({ pool: info.pool }).count, info.matched)
+    console.log('Candidates', file, info.name, info.matched, info.total)
+  }
+  assert.equal(new Set(groups.map((g) => g.info.pool)).size, groups.length)
+  const combined = groups.find((g) => g.info.combined)
+  if (combined) {
+    const unique = new Set(groups.filter((g) => !g.info.combined).flatMap((g) => g.members))
+    assert.deepEqual(new Set(combined.members), unique)
+    assert.equal(combined.members.length, unique.size)
+  }
+  const squad = managedSquad(raw, entries, players)
+  if (squad) {
+    console.log('Team', file, squad.name, squad.first.length, squad.total, squad.club.length)
+    assert.ok(squad.first.every((p) => squad.club.includes(p)))
+    roster.setPool('squad', squad.first)
+    assert.equal(roster.query({ pool: 'squad' }).count, squad.first.length)
+  }
+  const list = process.argv[3]
+  if (list) {
+    const { members, info } = importLists([list], players)
+    roster.setPool('shortlist', members)
+    assert.equal(roster.query({ pool: 'shortlist' }).count, members.length)
+    assert.ok(info.matched <= info.total)
+  }
+  const week = Date.parse(date)
+  for (const p of players) {
+    if (p.asking != null) {
+      assert.ok(p.listed && p.owner && p.offerDate >= p.listedSince)
+      assert.ok(Date.parse(p.offerDate) <= week + 6 * 86400000)
+    }
+    if (p.expiry) assert.equal(p.daysLeft, (Date.parse(p.expiry) - week) / 86400000)
+    if (p.onLoan || p.daysLeft < 0) assert.equal(p.fee, null)
+    if (p.loanExpiry) assert.ok(p.onLoan)
+    if (p.fee == null || p.wage == null) assert.equal(p.cost, null)
+    else assert.equal(p.cost, p.fee + 156 * p.wage)
+    for (const [amount, index] of [
+      [p.fee, p.transferIndex],
+      [p.cost, p.costIndex],
+    ]) {
+      if (amount == null) assert.equal(index, null)
+      else assert.ok(Number.isFinite(index) && index >= 0 && index <= 100)
+    }
+  }
+  console.log(
+    'expiry/listed/ask/release/fee/cost',
+    ...['expiry', 'listed', 'asking', 'release', 'fee', 'cost'].map(
+      (k) => players.filter((p) => p[k]).length,
+    ),
+  )
+  assert.ok(
+    players.every((p) =>
+      p.value == null
+        ? p.bargain == null
+        : Number.isFinite(p.bargain) && p.bargain >= 0 && p.bargain <= 100,
+    ),
+  )
+  const t = performance.now()
+  const top = roster.query({})
+  const queryTime = performance.now()
+  const match = roster.query({
+    position: '12',
+    ranges: [
+      { key: 'a38', min: 16 },
+      { key: 'age', max: 28 },
+      { key: 'value', max: 50000000 },
+    ],
+  })
+  console.log(
+    file,
+    date,
+    players.length + '/' + stats.blocks,
+    'load',
+    Math.round(t - start),
+    'ms rank',
+    Math.round(queryTime - t),
+    'ms filter',
+    Math.round(performance.now() - queryTime),
+    'ms results',
+    match.count,
+  )
+  assert.ok(top.count > 0)
+  assert.ok(
+    players.every(
+      (p) =>
+        p.used === (p.best === 0 ? 10 : 34) &&
+        p.score >= 0 &&
+        p.score <= 100 &&
+        p.attrs.every((v) => v > 0 && v <= 20),
+    ),
+  )
+  const keepers = players.filter((p) => p.best === 0)
+  if (keepers.length) {
+    const keeper = keepers[0]
+    const detail = roster.detail(keeper.eid)
+    assert.equal(detail.rating.rows.length, 10)
+    assert.equal(detail.rating.score, keeper.score)
+    assert.equal(
+      roster.preview({ id: keeper.eid, attrs: keeper.attrs, value: keeper.value }).score,
+      keeper.score,
+    )
+    console.log('GK', keepers.length)
+  }
+  if (!roundtrip) return
+  const player = players[0]
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fm27-check-'))
+  const target = path.join(temp, 'roundtrip.fm')
+  try {
+    const values = { a38: player.attrs[38] === 11 ? 12 : 11, a57: player.attrs[57] === 12 ? 13 : 12 }
+    roster.edit({ id: player.eid, values })
+    const changed = roster.patched()
+    saveCopy(raw, changed, target)
+    const copy = fs.readFileSync(target)
+    const reopened = open(copy)
+    assert.ok(reopened.bytes.equals(changed))
+    assert.equal(reopened.entries.length, entries.length)
+    reopened.entries.forEach((x, i) => {
+      const old = entries[i]
+      assert.equal(x.name, old.name)
+      if (x.name !== 'game_db.dat')
+        assert.ok(
+          copy
+            .subarray(x.start, x.start + x.length)
+            .equals(raw.subarray(old.start, old.start + old.length)),
+        )
+    })
+    const after = parse(reopened.bytes).players.find((p) => p.eid === player.eid)
+    assert.equal(after.attrs[38], values.a38)
+    assert.equal(after.attrs[57], values.a57)
+    assert.equal(after.score, roster.detail(player.eid).score)
+    for (const key of ['expiry', 'release', 'asking', 'status', 'wage', 'storedAsk'])
+      assert.equal(after[key], player[key])
+    assert.ok(fs.readFileSync(path.join(dir, file)).equals(raw))
+    console.log('Round trip OK.', entries.length, 'members')
+  } finally {
+    if (fs.existsSync(target)) fs.unlinkSync(target)
+    fs.rmdirSync(temp)
+  }
+}
+const files = fs.readdirSync(dir).filter((x) => /\.fm$/i.test(x))
+assert.ok(files.length)
+files.forEach((file, i) => {
+  verify(file, i === 0)
+  global.gc?.()
+})

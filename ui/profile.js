@@ -1,0 +1,187 @@
+'use strict'
+const $ = (id) => document.getElementById(id)
+const esc = (x) =>
+  String(x ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  )
+const num = (v) => (v == null ? '—' : v.toLocaleString('zh-CN'))
+const bargainHelp = '按存档身价计算性价比。转会费及三年成本的比较见引援分析。'
+function bargainText(p) {
+  return p.bargain == null ? '—' : p.bargain.toFixed(2) + (p.value === 0 ? '*' : '')
+}
+function bargainDetail(p) {
+  if (p.bargain == null) return '缺少身价或有效价位样本，无法评估性价比。'
+  const diff = p.score - p.benchmark
+  const note = p.value === 0 ? '身价为 0，按最低有效价位估算。' : ''
+  return `${note}同价位基准 ${p.benchmark.toFixed(2)} 分，分差 ${diff > 0 ? '+' : ''}${diff.toFixed(2)} 分。${bargainHelp}`
+}
+const money = (v) =>
+  v == null
+    ? '—'
+    : '£' +
+      (v >= 1e8
+        ? +(v / 1e8).toFixed(2) + '亿'
+        : v >= 1e4
+          ? +(v / 1e4).toFixed(v >= 1e6 ? 0 : 1) + '万'
+          : num(v))
+const exact = (v) => (v == null ? '未读取' : '£' + num(v))
+const icons = {
+  folder: 'M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 9H3z',
+  save: 'M5 3h12l4 4v13H3V3h2M8 3v6h8V3M7 20v-7h10v7',
+  filter: 'M3 6h6m4 0h8M3 17h11m4 0h3M9 4h4v4H9zM14 15h4v4h-4z',
+  search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M15 15l6 6',
+  file: 'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h5',
+  pen: 'M4 16 16 4l4 4L8 20H4zM14 6l4 4',
+}
+const icon = (k) =>
+  '<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="' +
+  icons[k] +
+  '"/></svg></i>'
+function shirt(p) {
+  const palette = ['#97dce5', '#e9bd69', '#8cd5ac', '#e2ebee', '#99b7ff', '#ff7770', '#ada0ff']
+  let seed = 0
+  for (const c of p.club || String(p.uid)) seed = (seed * 31 + c.codePointAt(0)) >>> 0
+  const color = palette[seed % palette.length]
+  return `<svg viewBox="0 0 80 82" class="shirt" aria-hidden="true">
+  <defs><linearGradient id="silk" x2=".9" y2="1"><stop stop-color="#fff" stop-opacity=".42"/><stop offset=".46" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#001b30" stop-opacity=".26"/></linearGradient></defs>
+  <path fill="#082f34" d="M27 6h26v16H27z"/>
+  <path id="jersey" fill="${color}" d="M28 5Q39 20 52 5L66 10 79 30 64 39 60 32V76Q40 80 20 76V32L16 39 1 30 14 10Z"/>
+  <use href="#jersey" fill="url(#silk)" style="mix-blend-mode:multiply" opacity=".13"/>
+  <path d="M14 10 21 24 20 33 16 39 2 30ZM66 10 59 24 60 33 64 39 78 30ZM21 37 26 62 22 73M59 39 54 62 58 74" fill="#062738" opacity=".13"/>
+  <path d="M27 5Q40 24 53 5M3 28l14 8m46 0 14-8M20 73q20 4 40 0" stroke="#fff" stroke-width="3" fill="none" opacity=".84"/>
+  <path d="M26 9 20 13m34-4 6 4" stroke="white" stroke-width="3"/>
+  <text x="40" y="48" text-anchor="middle" fill="#17344b" font-size="15" font-family="Segoe UI" font-weight="900">${schema.codes[p.best]}</text></svg>`
+}
+function stat(name, value, changed = false) {
+  const [c, n] =
+    value >= 16
+      ? ['#15a47a', '#007453']
+      : value >= 12
+        ? ['#4c98b2', '#2e7291']
+        : value >= 8
+          ? ['#c7a34d', '#987021']
+          : ['#bfcace', '#76878c']
+  return `<div class="stat ${changed ? 'changed' : ''}" style="--c:${c};--num:${n};--w:${5 * value}%"><span>${name}</span><div class="track"><div></div></div><b>${value || '—'}</b></div>`
+}
+function group(name, ids, p) {
+  return `<section><div class="statHead">${name}<small>${ids.length} 项</small></div>${ids.map((i) => stat(schema.names[i], p.attrs[i], p.changes['a' + i])).join('')}</section>`
+}
+function keeperBreakdown(p, raw) {
+  const { rows, strengthSum, weightedMean, used } = p.rating
+  const summary = `<div class="note">门将评分 <b>${p.score.toFixed(1)} / 100</b>　加权平均 ${weightedMean.toFixed(3)} / 20<br>
+    ${used} 项属性按原图总强度分配权重。加权平均值乘以 5 得到评分。每项属性提高都会加分。</div>
+    <div class="curveHeader"><strong>${raw ? '原图胜率（%，仅供参考）' : '关键属性与得分'}</strong>
+    <button type="button" id="toggleRates" class="quiet">${raw ? '返回评分明细' : '查看六档胜率'}</button></div>`
+  if (raw) {
+    const headings = ['L1', 'L4', 'L8', 'L12', 'L16', 'L20']
+    return (
+      summary +
+      `<div class="rawRates">
+      <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>等级</b></div>
+      ${rows.map((r) => `<div class="curve"><label>${schema.names[r.id]}</label>${r.rates.map((n) => `<span>${n.toFixed(1)}</span>`).join('')}<b>${r.level}</b></div>`).join('')}
+      </div><p class="explain">权重取自原图单列的 Δ（L20−L1）。六档胜率已分别取整到小数点后一位，仅供参考。</p>`
+    )
+  }
+  return (
+    summary +
+    '<div class="keeperRow keeperLabels"><span>属性与等级</span><span>强度</span><span>权重</span><span>得分</span></div>' +
+    rows
+      .map(
+        (r) =>
+          `<div class="keeperRow" title="${schema.names[r.id]}每提高 1 点，评分增加约 ${(5 * r.weight).toFixed(3)} 分">${stat(schema.names[r.id], r.level, p.changes['a' + r.id])}<span>${r.strength.toFixed(1)}</span><span>${(r.weight * 100).toFixed(2)}%</span><strong>${r.points.toFixed(2)}</strong></div>`,
+      )
+      .join('') +
+    `<p class="explain">强度单位为百分点。单项权重 = 该项强度 ÷ ${strengthSum.toFixed(1)}。总分按未舍入的权重计算，悬停可查看每升一级的加分。</p>`
+  )
+}
+function breakdown(p, raw = false) {
+  if (p.rating.goalkeeper) return keeperBreakdown(p, raw)
+  const fmt = (n) => (n > 0 ? '+' : '') + n.toFixed(1)
+  const headings = ['1–4', '4–8', '8–12', '12–16', '16–20']
+  const rows = p.rating.rows.map((r) => {
+    const title = `${schema.names[r.id]} ${r.level}　当前累计 ${fmt(r.gain)} 个百分点　20 级累计 ${fmt(r.values[20])} 个百分点　图中总强度仅供对照 ${fmt(r.referenceTotal)} 个百分点`
+    const cells = r.deltas.map(
+      (d, j) =>
+        `<span class="${d < 0 ? 'neg' : 'pos'} ${j === Math.max(0, Math.ceil(r.level / 4) - 1) ? 'current' : ''}">${fmt(d)}</span>`,
+    )
+    return `<div class="curve" title="${title}"><label>${schema.names[r.id]} ${r.level}</label>${cells.join('')}<b>${r.points.toFixed(2)}</b></div>`
+  })
+  return `<div class="note">外场评分 <b>${p.score.toFixed(1)} / 100</b>　已计入 ${p.rating.used} 项属性<br>按属性强势区间表逐段累加原始正负增益。档内按等级线性插值，再按理论最低和最高贡献折算为百分制。</div>
+   <div class="curveHeader"><strong>区间增益（百分点）</strong></div>
+   <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>得分</b></div>
+   ${rows.join('')}
+   <p class="explain">得分按各项曲线最低点归零。负增益保留，属性上升可能降低评分。单项展示经过四舍五入，合计以未舍入值计算。评分不代表实际胜率。</p>`
+}
+function tabContent(p) {
+  if (tab === 4) return acquisition(p)
+  if (tab === 0)
+    return (
+      '<div class="attrGrid">' +
+      Object.entries(schema.groups)
+        .map(([k, ids]) => group(k, ids, p))
+        .join('') +
+      '</div>'
+    )
+  if (tab === 1) return breakdown(p)
+  if (tab === 2)
+    return (
+      '<div class="note">位置熟练度为 1–20。列表显示最高熟练度位置，位置筛选包含熟练度达到 15 的所有位置。</div>' +
+      schema.positions.map((n, i) => stat(n, p.pos[i])).join('')
+    )
+  return (
+    Object.entries({
+      球员全名: p.full,
+      '唯一 ID': p.uid,
+      出生日期: p.birth,
+      年龄: p.age + ' 岁',
+      '国籍 / 地区': p.nation,
+      俱乐部: p.club || '未关联',
+      身高: p.height + ' cm',
+      存档身价: exact(p.value),
+      性价比: bargainText(p),
+      合同周薪: exact(p.wage),
+      当前能力: p.ca,
+      潜在能力: p.pa,
+      存档版本: meta.build,
+      存档周日期: meta.date,
+    })
+      .map(([k, v]) => `<div class="info"><span>${k}</span><b>${esc(v)}</b></div>`)
+      .join('') +
+    `<p class="note">${bargainDetail(p)} 只使用当前评分和身价，不计潜力与周薪。筛选和编辑不会改变原存档基准。</p>
+    <p class="note">金额按存档英镑原值显示。身价为推断的存档字段，可能与游戏报价区间不同。年龄按存档周日期计算，可能相差数天。未关联俱乐部不一定表示自由身。</p>`
+  )
+}
+function renderProfile(p) {
+  $('profile').innerHTML = `<div class="hero">
+    <div class="heroTop">${shirt(p)}<div class="playerName"><h2 title="${esc(p.full)}">${esc(p.name)}</h2><p>${esc(p.club || '未关联俱乐部')}　·　${esc(p.nation)}</p></div>
+    <div class="heroRating">${p.score.toFixed(1)}<small>${p.rating.goalkeeper ? '门将评分' : '综合评分'}</small></div></div>
+    <div class="heroBottom"><span>${schema.positions[p.best]}　·　${p.age} 岁　·　${p.height} cm</span><button id="edit">${icon('pen')}${p.changed ? '继续编辑' : '编辑球员'}</button></div></div>
+    <div class="metrics">${[
+      ['当前能力', p.ca],
+      ['潜在能力', p.pa],
+      ['身价', money(p.value), exact(p.value)],
+      ['周薪', money(p.wage), exact(p.wage)],
+      ['身价性价比', bargainText(p), bargainDetail(p)],
+    ]
+      .map(([k, v, tip]) => `<div title="${tip ?? k}"><small>${k}</small><b>${v}</b></div>`)
+      .join('')}</div>
+    <div class="tabs">${['全部属性', '评分明细', '位置', '球员信息', '引援分析'].map((x, i) => `<button data-tab="${i}" class="${i === tab ? 'active' : ''}">${x}</button>`).join('')}</div>
+    <div class="detailScroll">${tabContent(p)}</div>`
+  $('edit').onclick = editDialog
+  if (tab === 1 && p.rating.goalkeeper) {
+    const panel = document.querySelector('.detailScroll')
+    panel.onclick = (event) => {
+      if (event.target.id === 'toggleRates')
+        panel.innerHTML = breakdown(p, !panel.querySelector('.rawRates'))
+    }
+  }
+  if (tab === 4) bindBudget(p)
+  document.querySelectorAll('[data-tab]').forEach(
+    (el) =>
+      (el.onclick = () => {
+        tab = Number(el.dataset.tab)
+        renderProfile(p)
+      }),
+  )
+}

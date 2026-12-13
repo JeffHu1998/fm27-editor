@@ -1,0 +1,159 @@
+'use strict'
+const { app, BrowserWindow, dialog, ipcMain } = require('electron')
+const { Client } = require('./core/client')
+const { gameFolder, discover, latestSave, shortlistFolder } = require('./core/files')
+const { createSession, watchSession } = require('./core/session')
+const session = createSession()
+for (const key of ['userData', 'sessionData', 'crashDumps', 'logs']) app.setPath(key, session.profile)
+app.commandLine.appendSwitch('disable-http-cache')
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
+watchSession(session.dir)
+const fs = require('node:fs')
+const path = require('node:path')
+const { names, groups, codes, positions } = require('./core/schema')
+app.setAppUserModelId('io.github.jeffhu1998.fm27editor')
+let win,
+  worker,
+  source,
+  dirty = false,
+  loading = false
+function request(op, arg) {
+  if (!worker) throw Error('请先读取存档')
+  return worker.request(op, arg)
+}
+function confirmDiscard() {
+  return (
+    !dirty ||
+    dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: '仍有修改未另存为副本，确定放弃？',
+      buttons: ['返回', '放弃修改'],
+      defaultId: 0,
+      cancelId: 0,
+    }) === 1
+  )
+}
+const filters = [{ name: 'FM27 存档', extensions: ['fm'] }]
+const actions = {
+  init() {
+    const folder = gameFolder(app.getPath('documents'), 'games')
+    return { names, groups, positions, codes, auto: !!latestSave(folder) }
+  },
+  async open(auto) {
+    if (loading || !confirmDiscard()) return
+    loading = true
+    let next
+    try {
+      const documents = app.getPath('documents')
+      const folder = gameFolder(documents, 'games')
+      let file
+      if (auto === true && !source) file = latestSave(folder)
+      else {
+        const result = await dialog.showOpenDialog(win, {
+          title: '读取 FM27 存档', filters, properties: ['openFile', 'dontAddToRecent'],
+          defaultPath: source ? path.dirname(source) : fs.existsSync(folder) ? folder : documents,
+        })
+        if (result.canceled) return
+        file = result.filePaths[0]
+      }
+      if (!file) return
+      next = new Client(session.profile)
+      const meta = await next.request('load', file)
+      worker?.close()
+      worker = next
+      next = null
+      source = file
+      dirty = false
+      return { ...meta, file: path.basename(file), path: file }
+    } finally {
+      next?.close()
+      loading = false
+    }
+  },
+  async shortlist(pick) {
+    if (loading || !source) return
+    const folder = shortlistFolder(source, app.getPath('documents'))
+    const exists = fs.existsSync(folder)
+    const candidates = pick ? [] : discover(folder, /\.(fmf|slf)$/i)
+    loading = true
+    try {
+      let files = candidates
+      if (files.length !== 1) {
+        const dialogResult = await dialog.showOpenDialog(win, {
+          title: '读取球员引援名单（可多选）',
+          defaultPath: exists ? folder : path.dirname(source),
+          filters: [{ name: 'FM27 引援名单', extensions: ['fmf', 'slf'] }],
+          properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
+        })
+        if (dialogResult.canceled) return
+        files = dialogResult.filePaths
+      }
+      return await request('shortlist', files)
+    } finally {
+      loading = false
+    }
+  },
+  async save() {
+    if (loading || !source) return
+    loading = true
+    try {
+      const { filePath, canceled } = await dialog.showSaveDialog(win, {
+        title: '另存为新存档', filters, properties: ['dontAddToRecent'],
+        defaultPath: source.slice(0, -3) + ' - 球探编辑.fm',
+      })
+      if (canceled) return
+      if (!/\.fm$/i.test(filePath)) throw Error('请使用 .fm 扩展名')
+      const result = await request('save', filePath)
+      dirty = false
+      return result
+    } finally {
+      loading = false
+    }
+  },
+  query: (q) => request('query', q),
+  preview: (q) => request('preview', q),
+  plan: (q) => request('plan', q),
+  detail: (id) => request('detail', id),
+  async edit(q) {
+    const d = await request('edit', q)
+    dirty = d.editCount > 0
+    return d
+  },
+}
+app.whenReady().then(() => {
+  ipcMain.handle('call', async (e, op, arg) => {
+    try {
+      if (e.sender !== win.webContents || !Object.hasOwn(actions, op)) throw Error('未知操作')
+      return { value: await actions[op](arg) }
+    } catch (err) {
+      return { error: err.message }
+    }
+  })
+  win = new BrowserWindow({
+    width: 1560,
+    height: 1000,
+    minWidth: 1120,
+    minHeight: 720,
+    backgroundColor: '#f4f6f7',
+    autoHideMenuBar: true,
+    title: 'FM27 球探工作台',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      partition: 'fm27-memory',
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  win.removeMenu()
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.on('close', (e) => {
+    if (loading || !confirmDiscard()) e.preventDefault()
+  })
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'))
+})
+app.on('window-all-closed', () => {
+  worker?.close()
+  app.quit()
+})

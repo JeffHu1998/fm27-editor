@@ -1,0 +1,9 @@
+# 项目与第三方说明
+
+本项目为非官方工具，与 Sports Interactive 及 SEGA 无隶属关系。游戏名称和商标归各自权利人所有。发行包不含游戏本体、存档或游戏美术素材。
+
+便携版使用 Electron 45.7.0 及其内置的 Chromium 和 Node.js。运行时许可及第三方声明随包提供，见根目录 LICENSE、LICENSES.chromium.html 以及 [Node.js 的许可说明](https://github.com/nodejs/node/blob/v24.23.0/LICENSE)。构建工具及依赖版本见 package-lock.json。
+
+存档格式研究参考 [Gilet 的 FM26 格式说明](https://github.com/fifteen15-labs/gilet/blob/main/docs/SAVE_FORMAT.md)、[国籍编号对照](https://github.com/fifteen15-labs/gilet/blob/main/crates/fm-save/src/person.rs) 和 [FM27 字段研究](https://github.com/barak14/fm-editor/blob/main/docs/fm27/memory-layout.md)。版本更新可能改变布局，所有估算仅供游戏内参考。
+
+本仓库暂未授予开源许可。第三方组件遵循各自的许可。

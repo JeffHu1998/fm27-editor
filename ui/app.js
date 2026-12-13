@@ -1,0 +1,533 @@
+'use strict'
+let schema,
+  meta,
+  person,
+  tab = 4,
+  view = 'deals',
+  page = 0,
+  count = 0,
+  serial = 0,
+  selection = 0,
+  timer
+const defaults = () => ({
+  pool: 'all',
+  ranges: [],
+  club: '',
+  nation: '',
+  transfer: '',
+  pricing: '',
+  sort: view === 'contracts' ? 'expiry' : 'score',
+  desc: view !== 'contracts',
+  edited: false,
+})
+let query = defaults()
+const fields = {
+  score: '综合评分',
+  ...dealFields,
+  bargain: '身价性价比',
+  ca: '当前能力 CA',
+  pa: '潜在能力 PA',
+  age: '年龄',
+  height: '身高 (cm)',
+  value: '身价 (万英镑)',
+  wage: '周薪 (英镑)',
+}
+const factor = (k) =>
+  ['value', 'fee', 'cost', 'release', 'asking', 'storedAsk'].includes(k) ? 10000 : 1
+function notice(message, title = '操作未完成') {
+  $('noticeTitle').textContent = title
+  $('message').textContent = message
+  $('notice').showModal()
+}
+async function call(op, arg) {
+  const { value, error } = await window.fm.call(op, arg)
+  if (error) throw Error(error)
+  return value
+}
+window.addEventListener('unhandledrejection', (e) => notice(e.reason.message))
+async function busy(message, fn) {
+  $('loading').hidden = false
+  $('busyText').textContent = message
+  try {
+    await fn()
+  } finally {
+    $('loading').hidden = true
+  }
+}
+async function openFile(auto = false) {
+  clearTimeout(timer)
+  await busy('正在读取 FM27 存档…', async () => {
+    const result = await call('open', auto)
+    if (!result) return
+    meta = result
+    const labels = new Map()
+    $('candidateList').replaceChildren(
+      ...meta.candidates.map(({ name, pool, total }) => {
+        const n = (labels.get(name) || 0) + 1
+        labels.set(name, n)
+        return new Option(name + (n > 1 ? ' (' + n + ')' : '') + ' · ' + total + ' 人', pool)
+      }),
+    )
+    $('poolBar').hidden = false
+    $('file').innerHTML =
+      icon('file') + '<span>' + esc(meta.file) + '</span><small> · ' + meta.date + '</small>'
+    $('file').title = meta.path + '　读取耗时 ' + meta.seconds + ' 秒'
+    tab = view === 'players' ? 0 : 4
+    await reset()
+  })
+}
+function renderPools() {
+  const { team, shortlist, candidates } = meta
+  const squad = $('mySquad'),
+    club = $('myClub'),
+    list = $('myShortlist')
+  squad.disabled = !team
+  club.hidden = !team
+  squad.textContent = team ? '我的阵容 · ' + team.name + ' ' + team.matched : '我的阵容'
+  squad.title = team
+    ? team.manager + ' 执教的 ' + team.name + ' 一线队，已匹配 ' + team.matched + ' / ' + team.total
+    : '存档摘要中没有可识别的执教阵容'
+  club.textContent = team ? '全梯队 ' + team.clubCount : '全梯队'
+  club.title = '当前在队球员，含各梯队及租入球员'
+  const saved = $('candidates')
+  const active = candidates.find((group) => group.pool === query.pool)
+  const groupCount = candidates.filter((group) => !group.combined).length
+  saved.disabled = !groupCount
+  saved.textContent =
+    groupCount > 1
+      ? '候选名单 · ' + groupCount + ' 组'
+      : groupCount
+        ? '候选名单 ' + candidates[0].total
+        : '候选名单 · 无法识别'
+  saved.title = groupCount
+    ? '读取存档中的候选名单，切换分组时保留筛选条件。'
+    : '当前存档中未识别到候选名单，仍可读取外部名单。'
+  $('candidatePicker').hidden = !active
+  if (active) {
+    $('candidateList').value = active.pool
+    $('candidateCount').textContent = '匹配 ' + active.matched + ' / ' + active.total + ' 人'
+  }
+  list.textContent = shortlist ? '外部名单 ' + shortlist.matched : '外部名单'
+  list.title = shortlist
+    ? shortlist.names.join('、') + '　已匹配 ' + shortlist.matched + ' / ' + shortlist.total
+    : '读取游戏导出的 .fmf 或 .slf 名单。默认目录仅有一份时直接读取。'
+  for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
+    el.setAttribute('aria-pressed', String(el === saved ? !!active : el.dataset.pool === query.pool))
+  }
+}
+async function changePool(pool, pick = false) {
+  if (pool === 'candidates') pool = $('candidateList').value
+  if (pool === 'shortlist' && (pick || !meta.shortlist)) {
+    let result
+    try {
+      result = await call('shortlist', pick)
+    } catch (error) {
+      notice(error.message, '无法读取引援名单')
+      return
+    }
+    if (!result) return
+    meta.shortlist = result
+    if (result.matched < result.total || !result.total) {
+      notice(
+        result.total
+          ? '当前存档匹配 ' +
+              result.matched +
+              ' / ' +
+              result.total +
+              ' 人。未匹配 ID（最多显示 20 个）\n' +
+              result.missing.join('、')
+          : '所选引援名单为空。',
+        '读取引援名单',
+      )
+    }
+  }
+  query.pool = pool
+  await refresh()
+}
+async function reset() {
+  if ($('candidateList').options.length) $('candidateList').selectedIndex = 0
+  $('position').value = $('text').value = $('age').value = ''
+  query = defaults()
+  await refresh()
+}
+function filters() {
+  const convert = (k, v) =>
+    v == null || dateKeys.includes(k) ? v : factor(k) === 1 ? v : Math.round(v * 10000)
+  const ranges = query.ranges.map((r) => ({
+    key: r.key,
+    min: convert(r.key, r.min),
+    max: convert(r.key, r.max),
+  }))
+  const age = Number($('age').value)
+  if (age) ranges.push({ key: 'age', min: age < 0 ? -age : null, max: age > 0 ? age : null })
+  return { ...query, page, ranges, position: $('position').value, text: $('text').value }
+}
+function chips() {
+  const items = []
+  if (query.pool === 'shortlist') {
+    const { names, total, matched } = meta.shortlist
+    const label = names.length === 1 ? names[0] : names.length + ' 份引援名单'
+    items.push([label + ' · 匹配 ' + matched + ' / ' + total, () => (query.pool = 'all')])
+  } else if (query.pool === 'squad' && meta.team.matched < meta.team.total) {
+    items.push(['一线队匹配 ' + meta.team.matched + ' / ' + meta.team.total, () => (query.pool = 'all')])
+  }
+  for (const key of ['club', 'nation']) if (query[key]) items.push([query[key], () => (query[key] = '')])
+  for (const k of ['transfer', 'pricing'])
+    if (query[k]) {
+      const option = [...$('filterForm').elements[k].options].find((o) => o.value === query[k])
+      items.push([option.textContent, () => (query[k] = '')])
+    }
+  query.ranges.forEach(({ key, min, max }, i) =>
+    items.push([
+      fields[key] + ' ' + (min == null ? '≤ ' + max : max == null ? '≥ ' + min : min + '–' + max),
+      () => query.ranges.splice(i, 1),
+    ]),
+  )
+  $('chips').hidden = !items.length
+  $('chips').innerHTML = items.map(([x]) => '<button>' + esc(x) + '　×</button>').join('')
+  ;[...$('chips').children].forEach(
+    (el, i) =>
+      (el.onclick = () => {
+        items[i][1]()
+        refresh()
+      }),
+  )
+  $('filter').classList.toggle(
+    'active',
+    !!(query.club || query.nation || query.transfer || query.pricing || query.ranges.length),
+  )
+}
+function renderList(result) {
+  const extra = !['ca', 'pa', 'score', 'age', 'value', 'bargain'].includes(query.sort)
+    ? query.sort
+    : null
+  const col = (key, title) =>
+    `<th data-sort="${key}" class="${key === query.sort ? 'sorted' : ''}">${title}${key === query.sort ? (query.desc ? ' ↓' : ' ↑') : ''}</th>`
+  $('list').dataset.view = view
+  document
+    .querySelectorAll('#views button')
+    .forEach((el) => el.classList.toggle('active', el.dataset.view === view))
+  if (view !== 'players') {
+    dealList(result.rows, col, Object.hasOwn(dealFields, query.sort) ? query.sort : null)
+  } else {
+    $('head').innerHTML =
+      '<tr><th>球员 / 国籍</th>' +
+      col('age', '年龄') +
+      '<th>位置</th><th>俱乐部</th>' +
+      col('ca', 'CA') +
+      col('pa', 'PA') +
+      col(extra || 'value', extra ? fields[extra].split(' ')[0] : '身价') +
+      col('score', '评分') +
+      col('bargain', '性价比') +
+      '</tr>'
+    $('head').querySelector('[data-sort="bargain"]').title = bargainHelp
+    $('rows').innerHTML = result.rows
+      .map(
+        (p) => `<tr data-id="${p.eid}">
+   <td title="${esc(p.name)} · ID ${p.uid}"><b>${p.changed ? '✎ ' : ''}${esc(p.name)}</b><small>${esc(p.nation)}</small></td>
+   <td>${p.age}</td><td>${schema.positions[p.best]}</td><td title="${esc(p.club)}">${esc(p.club || '—')}</td>
+   <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra) : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : p.extra) : money(p.value)}</td>
+   <td><span class="rank ${p.score < 60 ? 'mid' : ''}">${p.score.toFixed(1)}</span></td>
+   <td class="bargain ${p.bargain >= 90 ? 'high' : ''}" title="${bargainDetail(p)}">${bargainText(p)}</td></tr>`,
+      )
+      .join('')
+  }
+  for (const el of $('head').querySelectorAll('[data-sort]'))
+    el.onclick = () => {
+      query.desc = el.dataset.sort !== query.sort || !query.desc
+      query.sort = el.dataset.sort
+      refresh()
+    }
+  $('list').scrollTop = 0
+  $('empty').hidden = count !== 0
+  $('total').textContent = num(count) + ' 名球员'
+  $('status').textContent =
+    (count ? num(page * 80 + 1) + ' – ' + num(page * 80 + result.rows.length) + ' / ' : '') +
+    num(count) +
+    ' 人'
+  $('jump').disabled = !count
+  $('jump').value = count ? page + 1 : 0
+  $('page').textContent = '/ ' + num(Math.ceil(count / 80))
+  $('prev').disabled = page === 0
+  $('next').disabled = (page + 1) * 80 >= count
+  $('save').disabled = !result.changes
+  $('edited').hidden = !result.changes && !query.edited
+  $('edited').textContent = (query.edited ? '显示全部' : '已修改') + ' · ' + result.changes
+  $('edited').classList.toggle('active', query.edited)
+}
+async function refresh(next = 0, keep = null) {
+  if (!meta) return
+  const seq = ++serial
+  selection++
+  page = next
+  renderPools()
+  chips()
+  const result = await call('query', { ...filters(), focus: keep })
+  if (seq !== serial) return
+  page = result.page
+  count = result.count
+  if (!result.rows.length && count) return refresh(0, keep)
+  renderList(result)
+  const group = meta.candidates.find((item) => item.pool === query.pool)
+  $('empty').textContent =
+    group && !group.matched
+      ? group.total
+        ? '候选名单中的球员未能匹配到完整档案'
+        : '当前候选名单为空'
+      : '没有匹配的球员'
+  if (result.rows.length) {
+    await select(result.rows.find((x) => x.eid === keep)?.eid ?? result.rows[0].eid)
+    if (keep) document.querySelector('tr.selected')?.scrollIntoView({ block: 'center' })
+  } else {
+    person = null
+    $('profile').innerHTML = '<div class="empty">调整筛选条件后查看球员</div>'
+  }
+}
+async function select(id) {
+  const seq = ++selection
+  const p = await call('detail', id)
+  if (seq !== selection) return
+  person = p
+  document
+    .querySelectorAll('tr[data-id]')
+    .forEach((el) => el.classList.toggle('selected', Number(el.dataset.id) === id))
+  renderProfile(p)
+}
+function options(sort = false) {
+  return Object.entries(sort ? { ...fields, status: '转会状态' } : fields)
+    .map(([k, n]) => `<option value="${k}">${n}</option>`)
+    .join('')
+}
+function addRange({ key = 'value', min = null, max = null } = {}) {
+  const row = document.createElement('div')
+  row.className = 'condition'
+  row.innerHTML = `<select aria-label="筛选字段">${options()}</select><input type="number" placeholder="最低" min="0" step="any"><span>–</span><input type="number" placeholder="最高" min="0" step="any"><button type="button" class="quiet" aria-label="删除条件">×</button>`
+  row.children[0].value = key
+  const updateLimits = () => {
+    for (const input of row.querySelectorAll('input')) {
+      const k = row.children[0].value
+      const date = dateKeys.includes(k)
+      input.type = date ? 'date' : 'number'
+      input.min = date ? '1900-01-01' : k === 'daysLeft' ? '-3660' : '0'
+      if (['bargain', 'transferIndex', 'costIndex', 'score'].includes(k)) input.max = '100'
+      else input.removeAttribute('max')
+    }
+  }
+  row.children[0].onchange = updateLimits
+  updateLimits()
+  row.children[1].value = min ?? ''
+  row.children[3].value = max ?? ''
+  row.lastElementChild.onclick = () => row.remove()
+  $('conditions').append(row)
+}
+function filterDialog() {
+  const f = $('filterForm').elements
+  f.club.value = query.club
+  f.nation.value = query.nation
+  f.transfer.value = query.transfer
+  f.pricing.value = query.pricing
+  f.sort.innerHTML = options(true)
+  f.sort.value = query.sort
+  f.direction.value = query.desc ? '1' : '0'
+  $('conditions').replaceChildren()
+  if (query.ranges.length) query.ranges.forEach(addRange)
+  else
+    (view === 'players'
+      ? ['value', 'bargain', 'score', 'ca', 'pa', 'a38']
+      : view === 'contracts'
+        ? ['expiry', 'asking', 'release', 'wage', 'score']
+        : ['fee', 'transferIndex', 'cost', 'costIndex', 'score']
+    ).forEach((key) => addRange({ key }))
+  $('filters').showModal()
+}
+function applyFilter(e) {
+  e.preventDefault()
+  const f = e.target.elements,
+    ranges = []
+  for (const el of $('conditions').children) {
+    const [key, a, , b] = el.children,
+      min = a.value === '' ? null : a.type === 'date' ? a.value : a.valueAsNumber,
+      max = b.value === '' ? null : b.type === 'date' ? b.value : b.valueAsNumber
+    if (min == null && max == null) continue
+    if (min != null && max != null && min > max) return notice('最低值不能大于最高值。')
+    ranges.push({ key: key.value, min, max })
+  }
+  Object.assign(query, {
+    ranges,
+    club: f.club.value.trim(),
+    nation: f.nation.value.trim(),
+    transfer: f.transfer.value,
+    pricing: f.pricing.value,
+    sort: f.sort.value,
+    desc: f.direction.value === '1',
+  })
+  if (
+    ![...dealColumns, ...contractColumns].includes(query.sort) &&
+    !Object.hasOwn(dealFields, query.sort)
+  )
+    view = 'players'
+  else if (query.sort !== 'score' && query.sort !== 'status') {
+    if ([...dateKeys, 'daysLeft', 'asking', 'storedAsk', 'release'].includes(query.sort))
+      view = 'contracts'
+    else if (['fee', 'cost', 'transferIndex', 'costIndex'].includes(query.sort)) view = 'deals'
+    else if (view === 'deals') view = 'players'
+  } else if (query.sort === 'status' && view === 'players') view = 'contracts'
+  else if (
+    query.sort === 'score' &&
+    (view === 'contracts' ||
+      query.pricing ||
+      query.transfer ||
+      ranges.some((r) => Object.hasOwn(dealFields, r.key)))
+  )
+    view = 'deals'
+  if (view !== 'players' && (query.transfer || query.pricing || Object.hasOwn(dealFields, query.sort)))
+    tab = 4
+  $('filters').close()
+  refresh()
+}
+function editDialog() {
+  $('editTitle').textContent = '编辑 · ' + person.name
+  $('scorePreview').textContent = `评分 ${person.score.toFixed(1)}　性价比 ${bargainText(person)}`
+  let version = 0
+  $('editFields').oninput = async () => {
+    const seq = ++version
+    const fields = $('editForm').elements
+    const levels = person.attrs.map((_, i) => fields['a' + i].valueAsNumber)
+    if (levels.some((n) => !Number.isInteger(n) || n < 1 || n > 20)) {
+      $('scorePreview').textContent = '属性须为 1–20 的整数'
+      return
+    }
+    const value = fields.value.disabled ? null : fields.value.valueAsNumber
+    if (!fields.value.disabled && !fields.value.validity.valid) {
+      $('scorePreview').textContent = '请输入 0 至 3 亿之间的整数身价'
+      return
+    }
+    const next = await call('preview', { id: person.eid, attrs: levels, value })
+    if (seq === version)
+      $('scorePreview').textContent =
+        `评分 ${person.score.toFixed(1)} → ${next.score.toFixed(1)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
+  }
+  $('editFields').innerHTML =
+    `<p class="note">属性范围 1–20。应用后会重新评分，点击“另存副本”才会生成新的 .fm 文件。写档功能为实验性，尚未验证游戏内载入。</p>
+   <div class="editGrid"><label>存档身价（英镑）<input type="number" min="0" max="300000000" name="value" value="${person.value ?? ''}" ${person.value == null ? 'disabled' : 'required'}></label>
+   ${Object.entries(schema.groups)
+     .map(
+       ([k, ids]) =>
+         '<h3>' +
+         k +
+         '</h3>' +
+         ids
+           .map(
+             (i) =>
+               `<label>${schema.names[i]}<input name="a${i}" type="number" required min="1" max="20" value="${person.attrs[i]}"></label>`,
+           )
+           .join(''),
+     )
+     .join('')}</div>`
+  $('editor').showModal()
+  $('editFields').scrollTop = 0
+}
+async function edit(values) {
+  const id = person.eid
+  await call('edit', { id, values })
+  $('editor').close()
+  await refresh(page, id)
+}
+async function init() {
+  schema = await call('init')
+  schema.names.forEach((n, i) => (fields['a' + i] = n))
+  document.querySelectorAll('[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)))
+  $('position').innerHTML =
+    '<option value="">全部位置</option>' +
+    schema.positions.map((n, i) => `<option value="${i}">${n}</option>`).join('')
+  $('open').onclick = () => openFile()
+  for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
+    el.onclick = () => changePool(el.dataset.pool)
+  }
+  $('chooseList').onclick = () => changePool('shortlist', true)
+  $('candidateList').onchange = () => changePool($('candidateList').value)
+  $('exitCandidates').onclick = () => changePool('all')
+  $('save').onclick = () =>
+    busy('正在生成并校验新存档…', async () => {
+      const file = await call('save')
+      if (file) notice('已通过数据库回读校验。游戏内载入仍需验证，请保留原档。\n' + file, '已另存副本')
+    })
+  $('rows').onclick = (e) => {
+    const tr = e.target.closest('tr')
+    if (tr) select(Number(tr.dataset.id))
+  }
+  $('text').oninput = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => refresh(), 165)
+  }
+  $('age').onchange = $('position').onchange = () => refresh()
+  $('prev').onclick = () => refresh(page - 1)
+  $('next').onclick = () => refresh(page + 1)
+  $('jump').onfocus = (e) => e.target.select()
+  $('jump').onkeydown = (e) => {
+    if (e.key !== 'Enter') return
+    const n = Number(e.target.value)
+    if (Number.isInteger(n) && n >= 1 && n <= Math.ceil(count / 80)) refresh(n - 1)
+    else e.target.value = page + 1
+    e.target.blur()
+  }
+  $('edited').onclick = () => {
+    query.edited = !query.edited
+    refresh()
+  }
+  $('reset').onclick = reset
+  for (const el of $('views').children)
+    el.onclick = () => {
+      view = el.dataset.view
+      tab = view === 'players' ? 0 : 4
+      const visible =
+        view === 'players'
+          ? ['score', 'age', 'ca', 'pa', 'value', 'bargain']
+          : view === 'contracts'
+            ? contractColumns
+            : dealColumns
+      if (!visible.includes(query.sort)) {
+        query.sort = view === 'contracts' ? 'expiry' : 'score'
+        query.desc = view !== 'contracts'
+      }
+      refresh()
+    }
+  $('filter').onclick = filterDialog
+  $('add').onclick = () => addRange({ key: 'a34' })
+  $('filterForm').onsubmit = applyFilter
+  $('clear').onclick = () => {
+    $('conditions').replaceChildren()
+    $('filterForm').reset()
+  }
+  $('editForm').onsubmit = (e) => {
+    e.preventDefault()
+    edit(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)])))
+  }
+  $('restore').onclick = () => edit({})
+  document.querySelectorAll('.close').forEach((el) => (el.onclick = () => el.closest('dialog').close()))
+  window.onkeydown = (e) => {
+    if (document.querySelector('dialog[open]') || !$('loading').hidden) return
+    if (e.ctrlKey && e.key === 'o') {
+      e.preventDefault()
+      openFile()
+      return
+    }
+    if (e.target.matches('input,select')) return
+    if (e.key === '/') {
+      e.preventDefault()
+      $('text').focus()
+    }
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault()
+      const row = document.querySelector('tr.selected')
+      const next = e.key === 'ArrowDown' ? row?.nextElementSibling : row?.previousElementSibling
+      if (next) {
+        select(Number(next.dataset.id))
+        next.scrollIntoView({ block: 'nearest' })
+      }
+    }
+  }
+  if (schema.auto) await openFile(true)
+  else $('status').textContent = '点击「读取存档」选择 .fm 文件'
+}
+init()

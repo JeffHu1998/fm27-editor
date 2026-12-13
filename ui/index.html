@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    />
+    <title>FM27 球探工作台</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <svg viewBox="0 0 36 36">
+          <path d="M4 27 14 8h19l-3 6H18l-2 4h10l-3 5H13l-2 4z" fill="currentColor" />
+          <path d="m16 28 2-3h9l-2 3z" fill="#aff36b" />
+        </svg>
+      </div>
+      <strong>球探工作台</strong><b class="version">FM27</b>
+      <div class="file" id="file">尚未打开存档</div>
+      <button id="open" class="primary"><i data-icon="folder"></i>读取存档</button>
+      <button id="save" disabled><i data-icon="save"></i>另存副本</button>
+    </header>
+    <main>
+      <section id="database">
+        <div class="title">
+          <h1>球员数据库</h1>
+          <span id="total"></span>
+          <nav id="views" aria-label="列表视图">
+            <button data-view="players">能力</button>
+            <button data-view="contracts">合同</button>
+            <button data-view="deals" class="active">引援</button>
+          </nav>
+          <span class="spacer"></span><button class="quiet" id="edited" hidden></button
+          ><button class="quiet" id="reset">重置筛选</button>
+        </div>
+        <nav class="poolBar" id="poolBar" aria-label="球员范围" hidden>
+          <button data-pool="all">全部球员</button>
+          <button data-pool="squad" id="mySquad">我的阵容</button>
+          <button data-pool="club" id="myClub">全梯队</button>
+          <button data-pool="candidates" id="candidates">候选名单</button>
+          <button data-pool="shortlist" id="myShortlist">外部名单</button>
+          <span class="spacer"></span>
+          <button id="chooseList" class="quiet" title="选择一份或多份 FM27 引援名单"><i data-icon="folder"></i>选择名单</button>
+        </nav>
+        <div id="candidatePicker" hidden>
+          <label for="candidateList">存档候选名单</label>
+          <select id="candidateList"></select>
+          <span id="candidateCount"></span>
+          <button id="exitCandidates" class="quiet" aria-label="退出候选名单" title="返回全部球员">×</button>
+        </div>
+        <div class="toolbar">
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input
+              type="search"
+              id="text"
+              placeholder="搜索球员、俱乐部、国籍或 ID"
+              autocomplete="off"
+            /><kbd> / </kbd></label
+          >
+          <select id="position" aria-label="位置"></select>
+          <select id="age" aria-label="年龄">
+            <option value="">全部年龄</option>
+            <option value="18">18 岁及以下</option>
+            <option value="21">21 岁及以下</option>
+            <option value="23">23 岁及以下</option>
+            <option value="26">26 岁及以下</option>
+            <option value="-30">30 岁及以上</option>
+          </select>
+          <button id="filter"><i data-icon="filter"></i><span>高级筛选</span></button>
+        </div>
+        <div id="chips" hidden></div>
+        <div class="sheet">
+          <div class="scroll" id="list" tabindex="0">
+            <table>
+              <thead id="head"></thead>
+              <tbody id="rows"></tbody>
+            </table>
+            <div class="empty" id="empty" hidden>没有匹配的球员</div>
+          </div>
+          <footer>
+            <span id="status"></span><span class="spacer"></span
+            ><button id="prev" aria-label="上一页" disabled>‹</button
+            ><input
+              id="jump"
+              title="输入页码并按回车跳转"
+              aria-label="跳转到页"
+              inputmode="numeric"
+              disabled
+            /><span id="page"></span><button id="next" aria-label="下一页" disabled>›</button>
+          </footer>
+        </div>
+      </section>
+      <aside id="profile"><div class="empty">选择球员查看档案</div></aside>
+    </main>
+    <dialog id="filters">
+      <form id="filterForm">
+        <div class="dialogTitle">
+          <h2>高级筛选</h2>
+          <button type="button" class="close quiet">×</button>
+        </div>
+        <div class="body">
+          <div class="pair">
+            <label>俱乐部<input name="club" placeholder="俱乐部名称" /></label
+            ><label>国籍 / 地区<input name="nation" placeholder="国家或地区" /></label>
+          </div>
+          <div class="pair dealFilters">
+            <label
+              >转会状态<select name="transfer">
+                <option value="">全部状态</option>
+                <option value="listed">出售挂牌</option>
+                <option value="loanListed">可租借</option>
+                <option value="onLoan">租借中</option>
+                <option value="ending">180 天内到期</option>
+                <option value="unlisted">未挂牌</option>
+                <option value="free">疑似自由身</option>
+                <option value="unknown">状态未知或待核</option>
+              </select></label
+            >
+            <label
+              >价格与预算<select name="pricing">
+                <option value="">全部来源</option>
+                <option value="hasAsk">有挂牌参考价</option>
+                <option value="hasRelease">有普通解约金</option>
+                <option value="hasStored">有独立金额记录</option>
+                <option value="挂牌参考">按挂牌参考价估算</option>
+                <option value="解约金">按解约金估算</option>
+                <option value="身价估算">按身价估算</option>
+                <option value="待确认">转会费待确认</option>
+                <option value="plans">已设置手动预算</option>
+              </select></label
+            >
+          </div>
+          <div class="divider">数值范围 <small>同时满足全部条件，留空表示不限</small></div>
+          <div id="conditions"></div>
+          <button type="button" id="add">＋ 添加条件</button>
+          <p class="explain marketHelp">
+            价格按万英镑筛选，周薪按英镑。转会性价比仅比较转会费，综合性价比按三年引援成本比较。最低填 90
+            可找出约前 10%。未知值不参与范围筛选。
+          </p>
+          <div class="divider">结果排序</div>
+          <div class="pair">
+            <select name="sort"></select
+            ><select name="direction">
+              <option value="1">从高到低</option>
+              <option value="0">从低到高</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" id="clear">清空条件</button><span class="spacer"></span
+          ><button class="primary">应用筛选</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="editor">
+      <form id="editForm">
+        <div class="dialogTitle">
+          <h2 id="editTitle"></h2>
+          <button type="button" class="close quiet">×</button>
+        </div>
+        <div class="body" id="editFields"></div>
+        <div class="actions">
+          <button type="button" id="restore">还原该球员</button><strong id="scorePreview"></strong
+          ><span class="spacer"></span><button class="primary">应用修改</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="loading" hidden>
+      <div>
+        <div class="spinner"></div>
+        <strong id="busyText"></strong>
+        <p>原存档始终保持不变</p>
+      </div>
+    </div>
+    <dialog id="notice">
+      <h2 id="noticeTitle"></h2>
+      <p id="message"></p>
+      <button class="primary close">知道了</button>
+    </dialog>
+    <script src="profile.js"></script>
+    <script src="deals.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

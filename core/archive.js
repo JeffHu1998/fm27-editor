@@ -1,0 +1,109 @@
+'use strict'
+const fs = require('node:fs')
+const z = require('node:zlib')
+const magic = Buffer.from('0201666d662e080000', 'hex')
+function check(condition, message = '存档目录损坏或格式暂不支持') {
+  if (!condition) throw new Error(message)
+}
+function unpack(data, limit) {
+  try {
+    return z.zstdDecompressSync(data, { maxOutputLength: limit })
+  } catch {
+    throw new Error('无法解压存档，请确认游戏已经完成保存。')
+  }
+}
+function catalog(data) {
+  check(data.length > 44)
+  const end = Number(data.readBigUInt64LE(9)) + 18
+  check(end >= 35 && end < data.length)
+  check(data.subarray(end - 9, end).equals(magic))
+  const manifest = unpack(data.subarray(end), 32 * 1024 * 1024)
+  let pos = 0
+  const int = () => {
+    const n = manifest.readUInt32LE(pos)
+    pos += 4
+    return n
+  }
+  function str() {
+    const n = int()
+    check(n <= 4096 && pos + n <= manifest.length)
+    pos += n
+    return manifest.toString('utf8', pos - n, pos)
+  }
+  const entries = []
+  function directory(depth) {
+    check(depth < 12)
+    str()
+    const count = int()
+    for (let i = 0; i < count; i++) {
+      let name = str()
+      for (let j = 0; ; j++) {
+        check(j < 16)
+        const part = str()
+        name += part
+        if (part.startsWith('.')) break
+      }
+      const [offset, length, size] = [0, 8, 16].map((k) => Number(manifest.readBigUInt64LE(pos + k)))
+      check(offset >= 0 && length > 0 && offset + length + 26 <= end - 9)
+      entries.push({ name, pos, start: offset + 26, length, size })
+      pos += 40
+    }
+    const kids = int()
+    for (let i = 0; i < kids; i++) directory(depth + 1)
+  }
+  directory(0)
+  return { manifest, entries, end }
+}
+function index(data) {
+  check(data.subarray(0, 9).equals(magic), '请选择 FM27 的 .fm 存档。')
+  const { manifest, entries, end } = catalog(data)
+  const db = entries.find((x) => x.name === 'game_db.dat')
+  const info = entries.find((x) => x.name === 'game_info.dat')
+  check(db && info && db.size <= 1900000000)
+  const version = unpack(data.subarray(info.start, info.start + info.length), 4e6)
+  const build = version.toString('utf8', 12, 12 + version.readUInt32LE(8))
+  check(/^27\./.test(build), '目前仅支持 FM27 存档')
+  return { db, build, manifest, entries, end }
+}
+function open(data) {
+  const meta = index(data),
+    { db } = meta
+  const bytes = unpack(data.subarray(db.start, db.start + db.length), db.size)
+  check(bytes.length === db.size && bytes.toString('ascii', 2, 6) === 'tad.')
+  return { ...meta, bytes }
+}
+// Only the database frame changes. Preserve every other compressed member verbatim.
+function saveCopy(data, bytes, file) {
+  const { db, manifest, entries, end } = index(data)
+  check(bytes.length === db.size)
+  const pack = (buf) =>
+    z.zstdCompressSync(buf, {
+      params: {
+        [z.constants.ZSTD_c_checksumFlag]: 1,
+        [z.constants.ZSTD_c_compressionLevel]: 3,
+      },
+    })
+  const frame = pack(bytes),
+    delta = frame.length - db.length
+  manifest.writeBigUInt64LE(BigInt(frame.length), db.pos + 8)
+  for (const x of entries)
+    if (x.start > db.start) manifest.writeBigUInt64LE(BigInt(x.start - 26 + delta), x.pos)
+  const header = Buffer.from(data.subarray(0, 26))
+  header.writeBigUInt64LE(BigInt(end - 18 + delta), 9)
+  const tail = pack(manifest)
+  const fd = fs.openSync(file, 'wx')
+  try {
+    for (const chunk of [
+      header,
+      data.subarray(26, db.start),
+      frame,
+      data.subarray(db.start + db.length, end),
+      tail,
+    ])
+      fs.writeFileSync(fd, chunk)
+    fs.fsyncSync(fd)
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+module.exports = { index, open, saveCopy, check, catalog, unpack }
