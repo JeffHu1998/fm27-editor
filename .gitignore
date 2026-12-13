@@ -10,6 +10,9 @@ runtime/
 *.zip
 *.exe
 *.png
+!docs/screenshots/attributes.png
+!docs/screenshots/recruitment.png
+!docs/screenshots/goalkeeper.png
 *.jpg
 *.dat
 .env*
