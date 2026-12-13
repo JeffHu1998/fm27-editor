@@ -1,6 +1,6 @@
 {
   "name": "fm27-editor",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "main": "main.js",
   "scripts": {
@@ -16,7 +16,7 @@
   "productName": "FM27 球探工作台",
   "description": "离线分析 FM27 存档、筛选候选球员并另存编辑副本",
   "author": "JeffHu1998",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": "github:JeffHu1998/fm27-editor",
   "engines": {
     "node": ">=24"

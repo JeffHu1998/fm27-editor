@@ -8,8 +8,10 @@
 
 ## 运行环境与格式参考
 
-便携版使用 Electron 45.7.0 及其内置的 Chromium 和 Node.js。运行时许可及第三方声明随包提供，见根目录 LICENSE、LICENSES.chromium.html 以及 [Node.js 的许可说明](https://github.com/nodejs/node/blob/v24.23.0/LICENSE)。构建工具及依赖版本见 package-lock.json。
+便携版使用 Electron 45.7.0 及其内置的 Chromium 和 Node.js。运行时许可及第三方声明随包提供，见便携包根目录的 LICENSE.electron.txt、LICENSES.chromium.html 以及 [Node.js 的许可说明](https://github.com/nodejs/node/blob/v24.23.0/LICENSE)。构建工具及依赖版本见 package-lock.json。
 
 存档格式研究参考 [Gilet 的 FM26 格式说明](https://github.com/fifteen15-labs/gilet/blob/main/docs/SAVE_FORMAT.md)、[国籍编号对照](https://github.com/fifteen15-labs/gilet/blob/main/crates/fm-save/src/person.rs) 和 [FM27 字段研究](https://github.com/barak14/fm-editor/blob/main/docs/fm27/memory-layout.md)。版本更新可能改变布局，所有估算仅供游戏内参考。
 
-本仓库暂未授予开源许可。第三方组件遵循各自的许可。
+## 项目许可
+
+本项目的原创代码和随附文档采用 [MIT 许可证](LICENSE)。第三方组件遵循各自的许可证，第三方数据、商标和游戏素材的权利归原权利人所有。

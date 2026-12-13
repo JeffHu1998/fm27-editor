@@ -2,7 +2,7 @@
 
 Windows x64 离线桌面工具，用于读取 Football Manager 27 生涯存档，比较球员、筛选候选名单和估算引援成本。支持修改属性和身价并另存副本。
 
-[下载便携版](https://github.com/JeffHu1998/fm27-editor/releases/latest) · [版本记录](CHANGELOG.md) · [第三方说明](NOTICE.md)
+[下载便携版](https://github.com/JeffHu1998/fm27-editor/releases/latest) · [版本记录](CHANGELOG.md) · [MIT 许可证](LICENSE) · [第三方说明](NOTICE.md)
 
 球员评分算法基于哔哩哔哩（Bilibili）UP 主 **[Charlotte1010202](https://space.bilibili.com/119659)** 分享的「球员属性强度排行」。 [查看评分方法](#评分)
 
@@ -17,12 +17,12 @@ Windows x64 离线桌面工具，用于读取 Football Manager 27 生涯存档�
 
 ## 第一次使用
 
-1. 下载发布页中的 **FM27Editor-v1.1.0-win-x64.zip**。直接下载源码的压缩包不含运行环境。
+1. 下载发布页中的 **FM27Editor-v1.1.1-win-x64.zip**。直接下载源码的压缩包不含运行环境。
 2. 把整个 ZIP 解压到可用的文件夹，双击 **FM27Editor.exe**。无需安装 Node.js、管理员权限或启动游戏。移动时请保留同目录下的资源和库。
 3. 游戏完成保存后，按 **Ctrl+O** 选择 .fm 存档。按 **候选名单** 切换默认、自定义和全部去重分组，按 **高级筛选** 叠加条件。
 4. **另存副本仍在试验阶段**。先备份原档，给副本指定新文件名，确认可在游戏内载入并继续推进后再使用。
 
-发布包未做代码签名。可用 PowerShell 执行 `Get-FileHash .\FM27Editor-v1.1.0-win-x64.zip -Algorithm SHA256`，对照同一发布页的 .sha256 文件。
+发布包未做代码签名。可用 PowerShell 执行 `Get-FileHash .\FM27Editor-v1.1.1-win-x64.zip -Algorithm SHA256`，对照同一发布页的 .sha256 文件。
 
 ## 数据与清理
 
@@ -148,6 +148,10 @@ Windows x64 离线桌面工具，用于读取 Football Manager 27 生涯存档�
 | tests | 评分、查询、修改、错误处理及真实存档回读测试 |
 
 修改曲线数据后重启即可重新评分。要增加新的存档格式，可在 reader 层实现相同的球员结构，并为新的写入布局单独定义补丁规则。
+
+## 开源许可
+
+本项目的原创代码和随附文档采用 [MIT 许可证](LICENSE)，版权归 JeffHu1998 所有。复制或分发本软件或其实质性部分时，请保留版权声明和许可声明。评分数据来源和第三方组件的许可说明见 [NOTICE.md](NOTICE.md)。
 
 ## 本地开发与打包
 

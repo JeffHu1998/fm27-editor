@@ -47,10 +47,12 @@ try {
     recursive: true,
     filter: (src) => !['electron.exe', 'default_app.asar'].includes(path.basename(src)),
   })
+  // Electron ships its own LICENSE. Keep both notices in the portable archive.
+  fs.renameSync(path.join(folder, 'LICENSE'), path.join(folder, 'LICENSE.electron.txt'))
   brand(path.join(folder, 'FM27Editor.exe'))
   fs.mkdirSync(app, { recursive: true })
-  const { name: id, version, productName, main } = pkg
-  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: id, version, productName, main }))
+  const { name: id, version, productName, main, license } = pkg
+  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: id, version, productName, main, license }))
   // Limit the application payload to runtime source files. Never copy the workspace.
   for (const file of ['main.js', 'preload.js'])
     fs.copyFileSync(path.join(root, file), path.join(app, file))
@@ -61,7 +63,7 @@ try {
         fs.copyFileSync(path.join(root, dir, file.name), path.join(app, dir, file.name))
     }
   }
-  for (const file of ['README.md', 'CHANGELOG.md', 'NOTICE.md'])
+  for (const file of ['LICENSE', 'README.md', 'CHANGELOG.md', 'NOTICE.md'])
     fs.copyFileSync(path.join(root, file), path.join(folder, file))
   // Keep the offline README images available without shipping other captures.
   const gallery = path.join('docs', 'screenshots')
