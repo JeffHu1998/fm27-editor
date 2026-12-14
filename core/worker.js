@@ -9,9 +9,11 @@ const { parse } = require('./reader')
 const { Roster } = require('./roster')
 const { managedSquad, importLists } = require('./collections')
 const { savedCandidates } = require('./candidates')
+const { englishNames, findDatabase } = require('./game-db')
+const { applyEnglish } = require('./player-names')
 let roster, data
 const handlers = {
-  load(input) {
+  async load(input) {
     const file = typeof input === 'string' ? input : input.file
     const scoring = compile(input.settings)
     const start = performance.now()
@@ -19,8 +21,16 @@ const handlers = {
     check(stat.isFile() && stat.size > 44 && stat.size < 0x80000000, '文件为空、过大或不是有效存档。')
     const raw = fs.readFileSync(file)
     const { bytes, build, entries } = open(raw)
-    const { players, date, stats } = parse(bytes, scoring)
-    const team = managedSquad(raw, entries, players)
+    const { players, firstTeams, date, stats } = parse(bytes, scoring)
+    const database = input.database || (input.gamePathFile && findDatabase(input.gamePathFile))
+    let originals
+    if (database) {
+      try { originals = await englishNames(database, players) }
+      catch { /* An incompatible installation must not block the save. */ }
+    }
+    applyEnglish(players, originals || new Map())
+    const team = managedSquad(raw, entries, players, firstTeams, database)
+    if (team) for (const p of team.first) p.loanedOut = p.onLoan && p.clubUid !== team.clubUid
     roster = new Roster(players, bytes, scoring)
     const candidates = savedCandidates(raw, entries, roster.byId)
     for (const group of candidates) roster.setPool(group.info.pool, group.members)
@@ -31,12 +41,17 @@ const handlers = {
     data = raw
     return {
       count: players.length,
+      nameSource: originals ? 'game' : 'save',
+      englishCount: players.filter(p => p.english).length,
       build,
       date,
       stats,
       candidates: candidates.map((group) => group.info),
       team: team && {
         name: team.name,
+        source: team.source,
+        missing: team.missing,
+        loanedOut: team.first.filter(p => p.loanedOut).length,
         manager: team.manager,
         total: team.total,
         matched: team.first.length,
@@ -44,6 +59,12 @@ const handlers = {
       },
       seconds: ((performance.now() - start) / 1000).toFixed(2),
     }
+  },
+  async english(dir) {
+    const originals = await englishNames(dir, roster.players)
+    applyEnglish(roster.players, originals)
+    roster.last = null
+    return { nameSource: 'game', englishCount: roster.players.filter(p => p.english).length }
   },
   shortlist(files) {
     check(roster, '请先读取存档')
@@ -72,9 +93,9 @@ const handlers = {
     }
   },
 }
-process.on('message', ({ id, op, arg }) => {
+process.on('message', async ({ id, op, arg }) => {
   try {
-    process.send({ id, value: handlers[op](arg) })
+    process.send({ id, value: await handlers[op](arg) })
   } catch (err) {
     process.send({
       id,

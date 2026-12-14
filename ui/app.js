@@ -85,10 +85,11 @@ function renderPools() {
   club.hidden = !team
   squad.textContent = team ? '我的阵容 · ' + team.name + ' ' + team.matched : '我的阵容'
   squad.title = team
-    ? team.manager + ' 执教的 ' + team.name + ' 一线队，已匹配 ' + team.matched + ' / ' + team.total
+    ? team.manager + ' 执教的 ' + team.name + (team.source === 'ids' ? ' 一线队成员 ID' : ' 存档摘要姓名') +
+      '，已匹配 ' + team.matched + ' / ' + team.total + (team.loanedOut ? '，含外租 ' + team.loanedOut + ' 人' : '')
     : '存档摘要中没有可识别的执教阵容'
   club.textContent = team ? '全梯队 ' + team.clubCount : '全梯队'
-  club.title = '当前在队球员，含各梯队及租入球员'
+  club.title = '各梯队及租入球员，包含一线队名册中的外租球员'
   const saved = $('candidates')
   const active = candidates.find((group) => group.pool === query.pool)
   const groupCount = candidates.filter((group) => !group.combined).length
@@ -168,8 +169,6 @@ function chips() {
     const { names, total, matched } = meta.shortlist
     const label = names.length === 1 ? names[0] : names.length + ' 份引援名单'
     items.push([label + ' · 匹配 ' + matched + ' / ' + total, () => (query.pool = 'all')])
-  } else if (query.pool === 'squad' && meta.team.matched < meta.team.total) {
-    items.push(['一线队匹配 ' + meta.team.matched + ' / ' + meta.team.total, () => (query.pool = 'all')])
   }
   for (const key of ['club', 'nation']) if (query[key]) items.push([query[key], () => (query[key] = '')])
   for (const k of ['transfer', 'pricing'])
@@ -183,7 +182,9 @@ function chips() {
       () => query.ranges.splice(i, 1),
     ]),
   )
-  $('chips').hidden = !items.length
+  const team = query.pool === 'squad' && meta.team
+  const warn = team && (team.source === 'summary' || team.missing.length)
+  $('chips').hidden = !items.length && !warn
   $('chips').innerHTML = items.map(([x]) => '<button>' + esc(x) + '　×</button>').join('')
   ;[...$('chips').children].forEach(
     (el, i) =>
@@ -192,6 +193,17 @@ function chips() {
         refresh()
       }),
   )
+  if (warn) {
+    const details = document.createElement('button')
+    const label = team.source === 'summary' ? '摘要匹配' : '一线队匹配'
+    details.textContent = label + ' ' + team.matched + ' / ' + team.total + ' · 查看详情'
+    details.onclick = () => notice([
+      team.source === 'summary' ? '未识别到一线队成员表。存档摘要可能只含部分球员。' : '部分成员没有可读取的完整球员档案。',
+      team.missing.length ? '未匹配名单\n' + team.missing.join('、') : '',
+      '可切换至「全梯队」核对其他球员。',
+    ].filter(Boolean).join('\n\n'), '一线队名单')
+    $('chips').prepend(details)
+  }
   $('filter').classList.toggle(
     'active',
     !!(query.club || query.nation || query.transfer || query.pricing || query.ranges.length),
@@ -224,7 +236,7 @@ function renderList(result) {
     $('rows').innerHTML = result.rows
       .map(
         (p) => `<tr data-id="${p.eid}">
-   <td title="${esc(p.name)} · ID ${p.uid}"><b>${p.changed ? '✎ ' : ''}${esc(p.name)}</b><small>${esc(p.nation)}</small></td>
+   <td title="${playerTitle(p)}"><b>${p.changed ? '✎ ' : ''}${esc(p.name)}</b>${englishLabel(p)}<small>${p.loanedOut ? '<em>外租</em>' : ''}${esc(p.nation)}</small></td>
    <td>${p.age}</td><td>${schema.positions[p.best]}</td><td title="${esc(p.club)}">${esc(p.club || '—')}</td>
    <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra) : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : p.extra) : money(p.value)}</td>
    <td><span class="rank ${p.score < 60 ? 'mid' : ''}">${p.score.toFixed(1)}</span></td>

@@ -1,6 +1,7 @@
 'use strict'
 const { check } = require('./archive')
 const { nations, positions, codes } = require('./schema')
+const { fold } = require('./player-names')
 const { rate } = require('./ratings')
 const { readContract } = require('./contracts')
 const u = (b, i) => b[i] + b[i + 1] * 256 + b[i + 2] * 65536 + b[i + 3] * 16777216
@@ -47,7 +48,8 @@ function pools(b) {
 function clubIndex(b, end) {
   const clubs = new Map(),
     teams = new Map(),
-    squads = new Map()
+    squads = new Map(),
+    firstTeams = new Map()
   for (let i = 0; i < end - 50; i++) {
     if (
       b[i + 17] !== 255 ||
@@ -93,11 +95,16 @@ function clubIndex(b, end) {
         v = u(b, j + 10 + 4 * n)
       if (ids.size !== n || (!ids.has(a) && a !== 4294967295) || (!ids.has(v) && v !== 4294967295))
         continue
+      // Keep the official senior squad separate from the current-club index.
+      // A loaned player can belong to both the owner's and borrower's squads.
+      if (type === 100 && club.uid === u(b, i + 18)) {
+        firstTeams.set(club.uid, firstTeams.has(club.uid) ? null : ids)
+      }
       for (const id of ids) if (type === 100 || !squads.has(id)) squads.set(id, club)
       break
     }
   }
-  return { teams, squads, clubs }
+  return { teams, squads, clubs, firstTeams }
 }
 function iso(year, day) {
   return new Date(Date.UTC(year, 0, day)).toISOString().slice(0, 10)
@@ -117,7 +124,8 @@ function identity(b, start, end, tables, year) {
       country = w(b, d + 14)
     if (!day || day > 366 || y < year - 80 || y > year - 12 || country > 500 || d + 30 > end) continue
     const full = b.toString('utf8', i + 19, d).replace(/\s+/g, ' '),
-      simple = [read(a), read(s)].filter(Boolean).join(' ')
+      firstName = read(a), lastName = read(s),
+      simple = [firstName, lastName].filter(Boolean).join(' ')
     const name = (read(c) || simple || full).replace(/\s+/g, ' ')
     if (!name || /[\x00-\x1f�]/.test(name + full)) continue
     let hidden = 0
@@ -132,6 +140,8 @@ function identity(b, start, end, tables, year) {
       name,
       full: full || simple || name,
       simple,
+      firstName,
+      lastName,
       nation: nations[country] ?? '地区 ' + country,
       birth: iso(y, day),
       hidden,
@@ -146,7 +156,7 @@ function parse(b, scoring = rate) {
   const date = iso(year, day)
   const today = Date.UTC(year, 0, day) / 86400000
   const { begin, end, tables } = pools(b)
-  const { teams, squads, clubs } = clubIndex(b, begin)
+  const { teams, squads, clubs, firstTeams } = clubIndex(b, begin)
   const players = [],
     known = new Set()
   let blocks = 0
@@ -204,11 +214,12 @@ function parse(b, scoring = rate) {
     const { score, used } = scoring(attrs, false, best)
     const keys = []
     for (let i = 0; i < pos.length; i++) if (pos[i] >= 15) keys.push(positions[i], codes[i])
-    const search = [name, simple, full, uid, nation, club?.name, club?.full, contract.owner, ...keys]
-      .join(' ')
-      .toLowerCase()
+    const search = fold([name, simple, full, uid, nation, club?.name, club?.full, contract.owner, ...keys].join(' '))
     players.push({
       name,
+      firstName: person.firstName,
+      lastName: person.lastName,
+      simple,
       full,
       nation,
       birth,
@@ -236,6 +247,6 @@ function parse(b, scoring = rate) {
     p = q + 11
   }
   check(players.length > 0, '没有识别到完整球员记录')
-  return { players, date, stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size } }
+  return { players, firstTeams, date, stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size } }
 }
 module.exports = { parse }

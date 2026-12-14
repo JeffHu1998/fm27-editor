@@ -4,6 +4,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { catalog, unpack, check } = require('./archive')
 
+const { fold, translations } = require('./player-names')
+const { readTable } = require('./game-db')
+
 const maxFile = 32 * 1024 * 1024
 const afe = Buffer.from('02016166652e080000', 'hex')
 const fmf = Buffer.from('0201666d662e080000', 'hex')
@@ -32,9 +35,9 @@ function cursor(bytes, start) {
   }
 }
 
-// The summary stores the current first team by display name and repeats
-// the count for shirt numbers. Keep the club UID check to disambiguate names.
-function summary(bytes) {
+// The summary identifies the managed club. Its name/number list can omit
+// senior players, so only use it as a fallback when the team vector is absent.
+function summary(bytes, firstTeams) {
   check(bytes.toString('ascii', 2, 6) === 'tad.' && bytes.readUInt16LE(6) === 31)
   const c = cursor(bytes, 8)
   c.str()
@@ -49,6 +52,7 @@ function summary(bytes) {
     club = c.str(),
     clubUid = c.int() - 1
   check(manager && club && clubUid >= 0 && clubUid < 0xfffffffe)
+  if (firstTeams?.get(clubUid)?.size) return { manager, club, clubUid }
   c.skip(538)
   const count = c.int()
   check(count > 0 && count <= 150)
@@ -56,29 +60,71 @@ function summary(bytes) {
   check(names.every(Boolean) && c.int() === count && c.left() >= count)
   return { manager, club, clubUid, names }
 }
-function managedSquad(raw, entries, players) {
+const key = s => fold(s).replace(/[\s\p{Pd}·・•.．'’\u200b-\u200d\ufeff]/gu, '')
+function matchSquad(names, club, translated = new Map()) {
+  const exact = new Map(), aliases = new Map()
+  function add(map, name, p) {
+    if (!name) return
+    const k = key(name)
+    if (!k) return
+    if (!map.has(k)) map.set(k, p)
+    else if (map.get(k) !== p) map.set(k, null)
+  }
+  for (const p of club) {
+    for (const name of [p.name, p.full, p.simple, p.english]) add(exact, name, p)
+    for (const name of translated.get(p) || []) add(aliases, name, p)
+  }
+  const first = [], missing = [], used = new Set()
+  for (const name of names) {
+    const k = key(name)
+    const p = exact.has(k) ? exact.get(k) : aliases.get(k)
+    if (!p || used.has(p)) missing.push(name)
+    else {
+      first.push(p)
+      used.add(p)
+    }
+  }
+  return { first, missing }
+}
+function managedSquad(raw, entries, players, firstTeams, database) {
   const member = entries.find((e) => e.name === 'save_game_summary.dat')
   if (!member || member.size > 4e6) return null
   let info
   try {
-    info = summary(unpack(raw.subarray(member.start, member.start + member.length), 4e6))
+    info = summary(unpack(raw.subarray(member.start, member.start + member.length), 4e6), firstTeams)
   } catch {
     // Unknown summary versions must not block loading the player database.
     return null
   }
   const club = players.filter((p) => p.clubUid === info.clubUid)
-  const normalized = (s) =>
-    s
-      ?.normalize('NFKC')
-      .replace(/[\s\u200b]/gu, '')
-      .toLowerCase()
-  const first = []
-  for (const name of info.names) {
-    const key = normalized(name)
-    const matches = club.filter((p) => normalized(p.name) === key || normalized(p.full) === key)
-    if (matches.length === 1 && !first.includes(matches[0])) first.push(matches[0])
+  const ids = firstTeams?.get(info.clubUid)
+  if (ids?.size) {
+    const first = players.filter(p => ids.has(p.eid))
+    const matched = new Set(first.map(p => p.eid))
+    const missing = [...ids].filter(id => !matched.has(id)).map(id => 'EID ' + id)
+    return {
+      manager: info.manager, name: info.club, clubUid: info.clubUid,
+      source: 'ids', total: ids.size, first, missing,
+      club: [...new Set([...club, ...first])],
+    }
   }
-  return { manager: info.manager, name: info.club, total: info.names.length, first, club }
+  let result = matchSquad(info.names, club)
+  if (database && result.missing.some(name => /\p{Script=Han}/u.test(name))) {
+    // Some careers migrated from older databases use different Chinese spellings.
+    const aliases = new Map()
+    for (const [dir, key] of [[database, 'lang'], [path.join(database, '../../2620/2620_fm'), 'lang_update']]) {
+      try {
+        const table = readTable(dir, key)('1000002person_names')
+        for (const [p, names] of translations(table, club)) {
+          if (!aliases.has(p)) aliases.set(p, new Set())
+          for (const name of names) aliases.get(p).add(name)
+        }
+        result = matchSquad(info.names, club, aliases)
+        if (!result.missing.length) break
+      } catch { /* Unsupported language tables must not block the save. */ }
+    }
+  }
+  return { manager: info.manager, name: info.club, total: info.names.length, ...result, club, source: 'summary', clubUid: info.clubUid }
 }
 
 function unpackList(data) {
@@ -138,4 +184,4 @@ function importLists(files, players) {
     info: { names, total: ids.size, matched: matched.size, missing: missing.slice(0, 20) },
   }
 }
-module.exports = { summary, managedSquad, shortlist, importLists }
+module.exports = { summary, managedSquad, matchSquad, shortlist, importLists }

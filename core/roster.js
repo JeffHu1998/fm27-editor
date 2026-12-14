@@ -1,4 +1,5 @@
 'use strict'
+const { fold } = require('./player-names')
 const { rate, compile } = require('./ratings')
 const { check } = require('./archive')
 const { names } = require('./schema')
@@ -35,6 +36,8 @@ function summary(p, changed) {
   const { name, nation, age, uid, eid, club, best, ca, pa, score, value, wage, height } = p
   return {
     name,
+    english: p.english,
+    loanedOut: p.loanedOut,
     nation,
     age,
     uid,
@@ -83,7 +86,7 @@ function predicate(
   edits,
 ) {
   const clubKey = club.toLowerCase()
-  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const words = fold(text.trim()).split(/\s+/).filter(Boolean)
   const filters = ranges.map(({ key, min, max }) => {
     check(fields.has(key) || attrKey(key), '无效的筛选字段')
     const i = attrKey(key) ? Number(key.slice(1)) : -1
@@ -131,7 +134,7 @@ function predicate(
     if (clubKey && !p.club.toLowerCase().includes(clubKey)) return false
     if (nation && !p.nation.includes(nation)) return false
     for (const f of filters) if (!f(p)) return false
-    for (const w of words) if (!p.search.includes(w)) return false
+    for (const w of words) if (!p.search.includes(w) && !p.englishSearch?.includes(w)) return false
     return true
   }
 }

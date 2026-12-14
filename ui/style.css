@@ -445,6 +445,38 @@ td b {
   text-overflow: ellipsis;
   font-weight: 600;
 }
+td small, .english {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+td:first-child:has(.english) {
+  height: 68px;
+}
+td .english {
+  color: #425d68;
+  margin-top: 1px;
+}
+td em {
+  font-style: normal;
+  background: #fff1d6;
+  color: #895311;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-right: 5px;
+}
+.playerName .english {
+  display: block;
+  font-size: 14px;
+  color: #e3f4ef;
+  user-select: text;
+}
+.nameSource button {
+  font-size: 12px;
+  color: var(--green);
+  padding: 0 5px;
+  height: 25px;
+}
 td small {
   display: block;
   color: #74878b;
@@ -900,6 +932,9 @@ dialog form {
   width: 420px;
 }
 #notice p {
+  max-height: 55vh;
+  overflow: auto;
+  user-select: text;
   margin: 18px 0;
   line-height: 1.7;
   overflow-wrap: anywhere;

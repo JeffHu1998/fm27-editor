@@ -16,7 +16,7 @@ function verify(file, roundtrip) {
   const start = performance.now()
   const raw = fs.readFileSync(path.join(dir, file))
   const { bytes, entries } = open(raw)
-  const { players, stats, date } = parse(bytes)
+  const { players, stats, date, firstTeams } = parse(bytes)
   const roster = new Roster(players, bytes)
   const groups = savedCandidates(raw, entries, roster.byId)
   for (const { info, members } of groups) {
@@ -31,9 +31,15 @@ function verify(file, roundtrip) {
     assert.deepEqual(new Set(combined.members), unique)
     assert.equal(combined.members.length, unique.size)
   }
-  const squad = managedSquad(raw, entries, players)
+  const squad = managedSquad(raw, entries, players, firstTeams)
   if (squad) {
     console.log('Team', file, squad.name, squad.first.length, squad.total, squad.club.length)
+    assert.equal(squad.first.length + squad.missing.length, squad.total)
+    assert.equal(new Set(squad.first.map(p => p.eid)).size, squad.first.length)
+    if (squad.source === 'ids') {
+      assert.ok(squad.first.every(p => firstTeams.get(squad.clubUid).has(p.eid)))
+      assert.equal(squad.first.length, firstTeams.get(squad.clubUid).size)
+    }
     assert.ok(squad.first.every((p) => squad.club.includes(p)))
     roster.setPool('squad', squad.first)
     assert.equal(roster.query({ pool: 'squad' }).count, squad.first.length)

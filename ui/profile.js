@@ -132,6 +132,7 @@ function tabContent(p) {
   return (
     Object.entries({
       球员全名: p.full,
+      英文名: p.english || '未找到对应原名',
       '唯一 ID': p.uid,
       出生日期: p.birth,
       年龄: p.age + ' 岁',
@@ -148,13 +149,21 @@ function tabContent(p) {
     })
       .map(([k, v]) => `<div class="info"><span>${k}</span><b>${esc(v)}</b></div>`)
       .join('') +
-    `<p class="note">${bargainDetail(p)} 只使用当前评分和身价，不计潜力与周薪。筛选和编辑不会改变原存档基准。</p>
+    `<div class="info nameSource"><span>姓名来源</span><div>${meta.nameSource === 'game' ? '存档及本机 FM27 数据库' : '仅存档，可选择游戏目录补充英文名'} <button class="quiet" id="gameDir">选择游戏目录</button></div></div>
+    <p class="note">${bargainDetail(p)} 只使用当前评分和身价，不计潜力与周薪。筛选和编辑不会改变原存档基准。</p>
     <p class="note">金额按存档英镑原值显示。身价为推断的存档字段，可能与游戏报价区间不同。年龄按存档周日期计算，可能相差数天。未关联俱乐部不一定表示自由身。</p>`
   )
 }
+function englishLabel(p) {
+  return p.english && p.english !== p.name ? '<small class="english" title="' + esc(p.english) + '">' +
+    esc(p.english) + '</small>' : ''
+}
+function playerTitle(p) {
+  return esc([p.name, p.english !== p.name && p.english, 'ID ' + p.uid].filter(Boolean).join(' · '))
+}
 function renderProfile(p) {
   $('profile').innerHTML = `<div class="hero">
-    <div class="heroTop">${shirt(p)}<div class="playerName"><h2 title="${esc(p.full)}">${esc(p.name)}</h2><p>${esc(p.club || '未关联俱乐部')}　·　${esc(p.nation)}</p></div>
+    <div class="heroTop">${shirt(p)}<div class="playerName"><h2 title="${esc(p.full)}">${esc(p.name)}</h2>${englishLabel(p)}<p>${p.loanedOut ? '外租至 ' : ''}${esc(p.club || '未关联俱乐部')}　·　${esc(p.nation)}</p></div>
     <div class="heroRating">${p.score.toFixed(1)}<small>${p.rating.goalkeeper ? '门将评分' : '综合评分'}</small></div></div>
     <div class="heroBottom"><span>${schema.positions[p.best]}　·　${p.age} 岁　·　${p.height} cm</span><button id="edit">${icon('pen')}${p.changed ? '继续编辑' : '编辑球员'}</button></div></div>
     <div class="metrics">${[
@@ -168,6 +177,13 @@ function renderProfile(p) {
       .join('')}</div>
     <div class="tabs">${['全部属性', '评分明细', '位置', '球员信息', '引援分析'].map((x, i) => `<button data-tab="${i}" class="${i === tab ? 'active' : ''}">${x}</button>`).join('')}</div>
     <div class="detailScroll">${tabContent(p)}</div>`
+  if ($('gameDir')) $('gameDir').onclick = () => busy('正在读取本机英文名…', async () => {
+    const result = await call('chooseDatabase')
+    if (!result) return
+    Object.assign(meta, result)
+    await refresh(page, p.eid)
+    notice('共识别 ' + num(result.englishCount) + ' 名球员的英文名，可直接用英文搜索。', '已加载本机数据库')
+  })
   $('edit').onclick = () => editDialog(p)
   if (tab === 1 && p.rating.goalkeeper) {
     const panel = document.querySelector('.detailScroll')

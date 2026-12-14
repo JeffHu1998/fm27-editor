@@ -26,7 +26,7 @@ function slf(...ids) {
   ])
 }
 
-test('summary matches the current team, excludes homonyms and fails safely on unsupported layouts', () => {
+function summaryFixture() {
   const summary = Buffer.concat([
     Buffer.from('03017461642e1f00', 'hex'),
     str('leagues'),
@@ -47,6 +47,29 @@ test('summary matches the current team, excludes homonyms and fails safely on un
   ])
   const raw = z.zstdCompressSync(summary)
   const entries = [{ name: 'save_game_summary.dat', start: 0, length: raw.length, size: summary.length }]
+  return { raw, entries }
+}
+
+test('senior IDs include players omitted from the summary and those away on loan', () => {
+  const { raw, entries } = summaryFixture()
+  const players = Array.from({ length: 35 }, (_, i) => ({
+    eid: 100 + i, name: 'Twin', clubUid: i === 31 ? 13 : 10,
+  }))
+  const ids = new Set(players.slice(0, 32).map(p => p.eid))
+  const teams = new Map([[10, ids], [13, new Set([134])]])
+  const team = managedSquad(raw, entries, players, teams)
+  assert.equal(team.source, 'ids')
+  assert.equal(team.total, 32)
+  assert.deepEqual(team.first, players.slice(0, 32))
+  assert.equal(new Set(team.club).size, 35)
+  assert.ok(team.club.includes(players[31]))
+  ids.add(500)
+  const partial = managedSquad(raw, entries, players, teams)
+  assert.equal(partial.first.length, 32)
+  assert.deepEqual(partial.missing, ['EID 500'])
+})
+test('summary matches the current team, excludes homonyms and fails safely on unsupported layouts', () => {
+  const { raw, entries } = summaryFixture()
   const players = [
     { clubUid: 10, name: 'Player One' },
     { clubUid: 13, name: 'Player One' },

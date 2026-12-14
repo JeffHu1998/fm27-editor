@@ -71,8 +71,8 @@ function dealList(rows, col, extra) {
   $('rows').innerHTML = rows
     .map(
       (p) => `<tr data-id="${p.eid}">
-    <td title="${esc(p.name)} · ${esc(p.club || '未关联')} · ${p.age} 岁"><b>${p.changed ? '✎ ' : ''}${p.hasPlan ? '◇ ' : ''}${esc(p.name)}</b>
-    <small>${schema.positions[p.best]} · ${p.age} · ${esc(p.club || '未关联')}</small></td>
+    <td title="${playerTitle(p)} · ${esc(p.club || '未关联')} · ${p.age} 岁"><b>${p.changed ? '✎ ' : ''}${p.hasPlan ? '◇ ' : ''}${esc(p.name)}</b>${englishLabel(p)}
+    <small>${p.loanedOut ? '<em>外租</em>' : ''}${schema.positions[p.best]} · ${p.age} · ${esc(p.club || '未关联')}</small></td>
     ${columns.map((k) => costCell(p, k)).join('')}</tr>`,
     )
     .join('')

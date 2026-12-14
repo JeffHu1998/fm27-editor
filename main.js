@@ -13,6 +13,8 @@ app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
 watchSession(session.dir)
 const fs = require('node:fs')
 const path = require('node:path')
+const { databaseAt } = require('./core/game-db')
+const gamePathFile = path.join(app.getPath('appData'), 'FM27Editor', 'game-path.txt')
 const configFile = path.join(app.getPath('appData'), 'FM27Editor', 'settings.json')
 let settings, warning, available, installed, updating = false
 try { settings = readSettings(configFile) }
@@ -106,7 +108,7 @@ const actions = {
       }
       if (!file) return
       next = new Client(session.profile)
-      const meta = await next.request('load', { file, settings })
+      const meta = await next.request('load', { file, settings, gamePathFile })
       worker?.close()
       worker = next
       next = null
@@ -117,6 +119,23 @@ const actions = {
       next?.close()
       loading = false
     }
+  },
+  async chooseDatabase() {
+    if (loading || !source) return
+    loading = true
+    try {
+      const result = await dialog.showOpenDialog(win, {
+        title: '选择 Football Manager 27 游戏安装目录',
+        properties: ['openDirectory', 'dontAddToRecent'],
+      })
+      if (result.canceled) return
+      const dir = databaseAt(result.filePaths[0])
+      if (!dir) throw Error('找不到 FM27 的 2700 数据库。请选择游戏安装目录，或直接选择 2700_fm 文件夹。')
+      const names = await request('english', dir)
+      fs.mkdirSync(path.dirname(gamePathFile), { recursive: true })
+      fs.writeFileSync(gamePathFile, dir, 'utf8')
+      return names
+    } finally { loading = false }
   },
   async shortlist(pick) {
     if (loading || !source) return
