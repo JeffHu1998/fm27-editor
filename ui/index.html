@@ -111,6 +111,7 @@
         <div class="modelControls">
           <select id="modelList" aria-label="选择模板"></select>
           <button type="button" id="newModel">＋ 新建</button>
+          <button type="button" id="newLinear">新建线性模板</button>
           <button type="button" id="cloneModel">复制</button>
           <button type="button" id="removeModel">删除</button>
         </div>
@@ -120,6 +121,10 @@
           <label><input id="onlyUsed" type="checkbox"> 只看已选</label>
         </div>
         <p id="modelHelp"></p>
+        <div id="curveColumns" hidden>
+          <span>属性</span><span>1–4</span><span>4–8</span><span>8–12</span><span>12–16</span><span>16–20</span>
+          <span class="multiplier">倍率</span><span title="该属性最大可能得分占总分的比例">满分占比</span>
+        </div>
         <div class="body" id="weights"></div>
         <div class="actions">
           <strong id="modelStats" aria-live="polite"></strong>

@@ -6,27 +6,70 @@ function initSettings() {
   const models = () => [...schema.defaults, ...schema.settings.custom]
   const canLeave = () => !saving && (!changed || confirm('放弃未保存的模板修改？'))
   const rows = () => [...$('weights').children]
-  const entries = () => rows().map(el => [+el.dataset.id, el.querySelector('input').valueAsNumber])
-    .filter(([, w]) => w > 0)
+  const field = schema.defaults.find(m => m.id === 'field')
+  const isCurve = () => model.mode === 'curve'
+  const weight = el => el.querySelector('.weight').valueAsNumber
+  const entries = () => rows().map(el => {
+    const row = [+el.dataset.id, weight(el)]
+    if (isCurve()) row.push([...el.querySelectorAll('.gain')].map(input => input.valueAsNumber))
+    return row
+  }).filter(([, w]) => w > 0)
   function filterWeights() {
     const term = $('findWeight').value.trim()
     for (const el of rows()) el.hidden = !schema.names[el.dataset.id].includes(term) ||
-      ($('onlyUsed').checked && !el.querySelector('input').valueAsNumber)
+      ($('onlyUsed').checked && !weight(el))
   }
   function chart() {
     const items = entries()
-    const total = items.reduce((s, [, w]) => s + w, 0)
-    const max = Math.max(0.1, ...items.map(([, w]) => w))
+    // The piecewise linear curve reaches its extremes at the six knots.
+    const shares = new Map(items.map(([id, w, gains]) => {
+      if (!gains) return [id, w]
+      const values = [0]
+      for (const gain of gains) values.push(values.at(-1) + gain)
+      return [id, w * (Math.max(...values) - Math.min(...values)) || 0]
+    }))
+    const total = [...shares.values()].reduce((s, n) => s + n, 0)
+    const max = Math.max(0.01, ...shares.values())
     for (const el of rows()) {
-      const w = Math.max(0, el.querySelector('input').valueAsNumber || 0)
-      el.style.setProperty('--share', 100 * w / max + '%')
-      el.querySelector('small').textContent = model.mode === 'curve'
-        ? '×' + w.toFixed(1) : (total ? w * 100 / total : 0).toFixed(1) + '%'
+      const value = shares.get(+el.dataset.id) || 0
+      el.style.setProperty('--share', 100 * value / max + '%')
+      el.querySelector('small').textContent = (total ? value * 100 / total : 0).toFixed(isCurve() ? 2 : 1) + '%'
+      for (const input of el.querySelectorAll('.gain'))
+        input.classList.toggle('negative', input.valueAsNumber < 0)
     }
-    $('modelStats').textContent = items.length
-      ? items.length + ' 项属性　·　' + (model.mode === 'curve' ? '分段曲线' : '权值合计 ' + total.toFixed(1))
-      : '请至少设置一项正权值'
-    $('applyModel').disabled = !items.length || saving
+    $('modelStats').textContent = total
+      ? items.length + ' 项属性　·　' + (isCurve() ? items.length * 5 + ' 个区间增益' : '权值合计 ' + total.toFixed(1))
+      : isCurve() ? '请保留非零的区间增益和倍率' : '请至少设置一项正权值'
+    $('applyModel').disabled = !total || saving
+  }
+  function renderWeights() {
+    const curve = isCurve()
+    $('templateForm').classList.toggle('curves', curve)
+    $('templateForm').classList.toggle('builtin', builtIn())
+    $('curveColumns').hidden = !curve
+    $('modelHelp').textContent = curve
+      ? builtIn()
+        ? '内置球员评分 · 各等级区间的胜率增益（百分点）。保留正负变化，按等级插值。复制后可编辑。'
+        : '每段增益可填 −100 到 100，倍率为 0 可停用该属性。满分占比按曲线最高与最低贡献之差计算。'
+      : (builtIn() ? '内置模板只读，复制后可调整。' : '输入 0 可停用，支持 0–100，至多一位小数。') +
+        '按权值分配占比，等级加权平均 × 5 得到评分。'
+    const values = new Map(model.rows.map(row => [row[0], row]))
+    const ids = curve ? field.rows.map(r => r[0]) : [...new Set([...values.keys(), ...schema.names.keys()])]
+    const intervals = ['1–4', '4–8', '8–12', '12–16', '16–20']
+    const number = (name, cls, n) =>
+      `<input class="${cls}" aria-label="${name}" type="number" min="${cls === 'gain' ? -100 : 0}" max="100" step="0.1" required value="${n}" ${builtIn() ? 'readonly tabindex="-1"' : ''}>`
+    $('weights').innerHTML = ids.filter(i => !builtIn() || values.has(i)).map(i => {
+      const name = schema.names[i]
+      const [, w = 0, gains] = values.get(i) || []
+      const control = number(name + (curve ? '倍率' : '权值'), 'weight', w)
+      if (!curve) return `<label data-id="${i}"><span>${name}</span><i></i><small></small>${control}</label>`
+      const segments = gains ?? field.rows.find(row => row[0] === i)[2]
+      const cells = segments.map((n, j) => number(name + ' ' + intervals[j] + ' 级增益', 'gain', n.toFixed(1))).join('')
+      return `<div class="curveRow" data-id="${i}"><span>${name}</span>${cells}${control}<div class="portion"><i></i><small></small></div></div>`
+    }).join('')
+    $('templateForm').classList.toggle('short', builtIn() && scope === 'keeper')
+    $('weights').scrollTop = 0
+    chart()
   }
   function show(next, draft) {
     scope = next
@@ -41,20 +84,10 @@ function initSettings() {
     $('removeModel').disabled = builtIn() || changed
     $('modelName').value = model.name
     $('modelName').readOnly = builtIn()
+    $('newLinear').hidden = scope !== 'field'
     $('onlyUsed').checked = false
     $('findWeight').value = ''
-    $('modelHelp').textContent = (builtIn() ? '内置模板只读，复制后可调整。' : '输入 0 可停用，支持 0–100，至多一位小数。') +
-      (model.mode === 'curve' ? '倍率作用于各段正负增益。新建可改用 62 项线性权重。' : '按权值分配占比，等级加权平均 × 5 得到评分。')
-    const values = new Map(model.rows)
-    const ids = model.mode === 'curve' ? schema.defaults.find(m => m.id === 'field').rows.map(r => r[0])
-      : [...new Set([...values.keys(), ...schema.names.keys()])]
-    $('weights').innerHTML = ids.filter(i => !builtIn() || values.has(i)).map(i =>
-      '<label data-id="' + i + '"><span>' + schema.names[i] + '</span><i></i><small></small>' +
-      '<input aria-label="' + schema.names[i] + '" type="number" min="0" max="100" step="0.1" required value="' +
-      (values.get(i) ?? 0) + '" ' + (builtIn() ? 'readonly' : '') + '></label>').join('')
-    $('templateForm').classList.toggle('short', builtIn() && scope === 'keeper')
-    $('weights').scrollTop = 0
-    chart()
+    renderWeights()
   }
   $('templates').onclick = () => {
     show(person?.best === 0 ? 'keeper' : 'field')
@@ -82,15 +115,17 @@ function initSettings() {
   $('modelName').oninput = () => { changed = true }
   $('findWeight').oninput = $('onlyUsed').onchange = filterWeights
   $('findWeight').onkeydown = e => { if (e.key === 'Enter') e.preventDefault() }
-  function create(copy) {
+  function create(copy, linear = false) {
     if (!canLeave()) return
     const base = copy ? model.name.slice(0, 23) + ' 副本' : '新模板'
     let name = base, n = 1
     while (models().some(m => m.name === name)) name = base + ' ' + ++n
-    show(scope, { id: crypto.randomUUID(), scope, name, mode: copy ? model.mode : 'linear', rows: copy ? model.rows : [] })
+    const source = copy ? model : !linear && scope === 'field' ? field : null
+    show(scope, { id: crypto.randomUUID(), scope, name, mode: source?.mode ?? 'linear', rows: source?.rows ?? [] })
     $('modelName').select()
   }
   $('newModel').onclick = () => create(false)
+  $('newLinear').onclick = () => create(false, true)
   $('cloneModel').onclick = () => create(true)
   $('defaultModel').onclick = () => { if (canLeave()) show(scope, models().find(m => m.id === scope)) }
   async function apply(remove) {

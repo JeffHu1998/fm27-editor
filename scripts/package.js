@@ -68,7 +68,7 @@ try {
   // Keep the offline README images available without shipping other captures.
   const gallery = path.join('docs', 'screenshots')
   fs.mkdirSync(path.join(folder, gallery), { recursive: true })
-  for (const file of ['attributes.png', 'recruitment.png', 'goalkeeper.png', 'templates.png'])
+  for (const file of ['attributes.png', 'recruitment.png', 'goalkeeper.png', 'templates.png', 'field.png'])
     fs.copyFileSync(path.join(root, gallery, file), path.join(folder, gallery, file))
   const zip = path.join(stage, name)
   execFileSync('tar.exe', ['-a', '-cf', zip, 'FM27Editor'], { cwd: stage })

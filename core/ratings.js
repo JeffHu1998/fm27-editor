@@ -58,7 +58,7 @@ const curves = source.map(([id, total, ...deltas]) => curve(id, total, deltas))
 const { names } = require('./schema')
 const keeperIds = keeperRates.map(([id]) => id)
 const defaults = [
-  { id: 'field', name: '全部位置（除门将外）', scope: 'field', mode: 'curve', rows: curves.map(c => [c.id, 1]) },
+  { id: 'field', name: '全部位置（除门将外）', scope: 'field', mode: 'curve', rows: curves.map(c => [c.id, 1, c.deltas]) },
   { id: 'keeper', name: '门将', scope: 'keeper', mode: 'linear', rows: keeperRates.map(([id, w]) => [id, w / 10]) },
 ]
 function validateSettings({ custom = [], active = {}, autoUpdate = false } = {}) {
@@ -73,12 +73,19 @@ function validateSettings({ custom = [], active = {}, autoUpdate = false } = {})
         [...models.values()].some(m => m.scope === scope && m.name === name.trim()))
       throw Error('请填写不重复的模板名称，最多 32 个字符。')
     const seen = new Set()
-    const entries = rows.map(([i, w]) => {
+    const entries = rows.map(([i, w, gains]) => {
       if (!Number.isInteger(i) || !names[i] || seen.has(i) || !(w > 0 && w <= 100) ||
           !Number.isInteger(w * 10) || (mode === 'curve' && !curves.some(c => c.id === i))) invalid()
       seen.add(i)
-      return [i, w]
+      if (mode === 'linear') return [i, w]
+      // v1.2.0 stored only the multiplier. Missing segments inherit the original curve.
+      const deltas = gains === undefined ? curves.find(c => c.id === i).deltas : gains
+      if (!Array.isArray(deltas) || deltas.length !== knots.length - 1 ||
+          deltas.some(n => !Number.isFinite(n) || Math.abs(n) > 100 || !Number.isInteger(n * 10))) invalid()
+      return [i, w, [...deltas]]
     })
+    if (mode === 'curve' && !entries.some(([, , d]) => d.some(n => n !== 0)))
+      throw Error('请至少保留一项非零区间增益。')
     const template = { id, name: name.trim(), scope, mode, rows: entries }
     models.set(id, template)
     return template
@@ -114,9 +121,9 @@ function compile(settings = {}) {
           strengthSum: total / 10, weightedMean: sum / total, rows }
       }
     }
-    const scaled = model.rows.map(([id, multiplier]) => {
+    const scaled = model.rows.map(([id, multiplier, deltas]) => {
       const base = curves.find(c => c.id === id)
-      return { ...curve(id, base.referenceTotal, base.deltas.map(n => n * multiplier)), multiplier }
+      return { ...curve(id, base.referenceTotal, deltas.map(n => n * multiplier)), multiplier }
     })
     return (attrs, detail) => {
       let sum = 0, max = 0, used = 0

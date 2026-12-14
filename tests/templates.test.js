@@ -88,3 +88,33 @@ test('out-of-range original prices and unedited fractional attribute bytes survi
   r.edit({ id: 1, values: { a61: 19 } })
   assert.throws(() => r.patched())
 })
+
+test('field template exposes all 170 original gains, also for legacy copies', () => {
+  const { curves } = require('../core/ratings')
+  const field = defaults.find(m => m.id === 'field')
+  assert.equal(field.rows.length, 34)
+  assert.deepEqual(field.rows[0], [38, 1, [9.2, 9.9, 12.6, 8.2, 8.2]])
+  assert.deepEqual(field.rows, curves.map(c => [c.id, 1, c.deltas]))
+  const legacy = { ...model, mode: 'curve', rows: field.rows.map(([i, w]) => [i, w]) }
+  assert.deepEqual(validateSettings({ custom: [legacy] }).custom[0].rows, field.rows)
+  const attrs = new Uint8Array(62).fill(10)
+  const next = compile({ ...config, custom: [legacy] })
+  for (const c of curves) {
+    for (let n = 1; n <= 20; n++) {
+      attrs[c.id] = n
+      assert.equal(next(attrs, false, 12).score, rate(attrs, false, 12).score)
+    }
+  }
+})
+test('field copies use their own five signed gains and leave the original untouched', () => {
+  const custom = { ...model, mode: 'curve', rows: [[38, 2, [-3, 1, 1, 1, 1]]] }
+  const copied = compile({ ...config, custom: [custom] })
+  const attrs = Array(62).fill(4)
+  assert.equal(copied(attrs, false, 12).score, 0)
+  attrs[38] = 12
+  assert.equal(copied(attrs, true, 12).score, 50)
+  assert.deepEqual(copied(attrs, true, 12).rows[0].deltas, [-6, 2, 2, 2, 2])
+  assert.deepEqual(rate(attrs, true, 12).rows[0].deltas, [9.2, 9.9, 12.6, 8.2, 8.2])
+  for (const gains of [[], [0,0,0,0,0], [100.1,0,0,0,0], [null,1,2,3,4], [1,2,3,4,5.15]])
+    assert.throws(() => compile({ ...config, custom: [{ ...custom, rows: [[38, 1, gains]] }] }))
+})

@@ -1239,3 +1239,33 @@ input[type=checkbox] { height: auto; vertical-align: middle; accent-color: var(-
 #message { white-space: pre-line; }
 
 #templateForm.short { height: min(572px,88vh); }
+
+#templateForm.curves { --columns: 86px repeat(6, minmax(0, 1fr)) 167px; }
+#templateForm.curves.builtin { --columns: 92px repeat(5, minmax(0, 1fr)) 194px; }
+#curveColumns, .curveRow {
+  display: grid;
+  grid-template-columns: var(--columns);
+  gap: 9px;
+  align-items: center;
+  font-size: 13px;
+}
+#curveColumns {
+  flex: none;
+  padding: 10px 36px 10px 24px;
+  background: #e7f1ee;
+  color: #315e55;
+  font-weight: 600;
+  text-align: center;
+}
+#curveColumns span:first-child { text-align: left; }
+#curveColumns span:last-child { text-align: right; }
+.curves #weights { display: block; padding-top: 0; scrollbar-gutter: stable; }
+.curveRow { height: 43px; border-bottom: 1px solid var(--line); }
+.curveRow:focus-within, .curveRow:hover { background: #eaf5f0; }
+.curveRow .portion { display: grid; grid-template-columns: 1fr 56px; gap: 6px; align-items: center; }
+#weights .curveRow input { text-align: center; font-size: 13px; appearance: textfield; }
+#weights .curveRow input::-webkit-inner-spin-button { appearance: none; }
+#weights .curveRow .gain { color: #076852; }
+#weights .curveRow .negative { color: #a53830; background: #fcece9; }
+#templateForm.builtin .curveRow .weight, .builtin .multiplier { display: none; }
+#weights .curveRow .weight { border-color: #8cbcb0; }
