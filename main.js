@@ -1,8 +1,11 @@
 'use strict'
-const { app, BrowserWindow, dialog, ipcMain } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, net, shell } = require('electron')
 const { Client } = require('./core/client')
 const { gameFolder, discover, latestSave, shortlistFolder } = require('./core/files')
 const { createSession, watchSession } = require('./core/session')
+const { defaults, validateSettings } = require('./core/ratings')
+const { readSettings, writeSettings } = require('./core/settings')
+const { checkLatest, install, releases } = require('./core/updates')
 const session = createSession()
 for (const key of ['userData', 'sessionData', 'crashDumps', 'logs']) app.setPath(key, session.profile)
 app.commandLine.appendSwitch('disable-http-cache')
@@ -10,6 +13,16 @@ app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
 watchSession(session.dir)
 const fs = require('node:fs')
 const path = require('node:path')
+const configFile = path.join(app.getPath('appData'), 'FM27Editor', 'settings.json')
+let settings, warning, available, installed, updating = false
+try { settings = readSettings(configFile) }
+catch (err) { settings = validateSettings(); warning = err.message }
+function persist(data) {
+  if (warning && fs.existsSync(configFile))
+    fs.copyFileSync(configFile, configFile + '.' + Date.now() + '.bak', fs.constants.COPYFILE_EXCL)
+  settings = writeSettings(configFile, data)
+  warning = null
+}
 const { names, groups, codes, positions } = require('./core/schema')
 app.setAppUserModelId('io.github.jeffhu1998.fm27editor')
 let win,
@@ -37,8 +50,43 @@ const filters = [{ name: 'FM27 存档', extensions: ['fm'] }]
 const actions = {
   init() {
     const folder = gameFolder(app.getPath('documents'), 'games')
-    return { names, groups, positions, codes, auto: !!latestSave(folder) }
+    return { names, groups, positions, codes, defaults, settings, warning, version: app.getVersion(), auto: !!latestSave(folder) }
   },
+  async templates(input) {
+    if (loading) throw Error('请等当前操作完成后重试。')
+    loading = true
+    const before = settings
+    try {
+      persist({ ...input, autoUpdate: settings.autoUpdate })
+      if (worker) {
+        try { await request('rescore', settings) }
+        catch (error) { persist(before); throw error }
+      }
+      return settings
+    } finally { loading = false }
+  },
+  autoUpdate(enabled) {
+    if (loading) throw Error('请等当前操作完成后重试。')
+    persist({ ...settings, autoUpdate: enabled })
+    return settings.autoUpdate
+  },
+  async checkUpdate() {
+    if (updating) throw Error('正在更新中。')
+    available = await checkLatest((url, init) => net.fetch(url, init), app.getVersion())
+    return available?.tag
+  },
+  async installUpdate(tag) {
+    if (updating || !available || tag !== available.tag) throw Error('请重新检查更新。')
+    updating = new AbortController()
+    try {
+      const parent = app.isPackaged ? path.dirname(path.dirname(process.execPath)) : app.getPath('downloads')
+      installed = await install((url, init) => net.fetch(url, init), available, parent, updating.signal)
+      return installed
+    } finally { updating = false }
+  },
+  cancelUpdate() { if (updating) updating.abort() },
+  showUpdate() { if (installed) shell.showItemInFolder(installed) },
+  releases() { return shell.openExternal(releases + '/latest') },
   async open(auto) {
     if (loading || !confirmDiscard()) return
     loading = true
@@ -58,7 +106,7 @@ const actions = {
       }
       if (!file) return
       next = new Client(session.profile)
-      const meta = await next.request('load', file)
+      const meta = await next.request('load', { file, settings })
       worker?.close()
       worker = next
       next = null
@@ -115,9 +163,13 @@ const actions = {
   plan: (q) => request('plan', q),
   detail: (id) => request('detail', id),
   async edit(q) {
-    const d = await request('edit', q)
-    dirty = d.editCount > 0
-    return d
+    if (loading) throw Error('请等当前操作完成后重试。')
+    loading = true
+    try {
+      const d = await request('edit', q)
+      dirty = d.editCount > 0
+      return d
+    } finally { loading = false }
   },
 }
 app.whenReady().then(() => {
@@ -149,7 +201,11 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.on('close', (e) => {
-    if (loading || !confirmDiscard()) e.preventDefault()
+    if (loading || !confirmDiscard()) return e.preventDefault()
+    if (updating) {
+      e.preventDefault()
+      dialog.showMessageBox(win, { message: '正在下载并校验更新包，请完成后再退出。' })
+    }
   })
   win.loadFile(path.join(__dirname, 'ui', 'index.html'))
 })

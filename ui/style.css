@@ -1210,3 +1210,32 @@ dialog form {
     font-size: 13px;
   }
 }
+
+#templateDialog { width: 880px; }
+#templateForm { height: min(790px,88vh); }
+#scopeTabs { display: flex; padding: 3px; background: #eff4f3; border-radius: 10px; }
+#scopeTabs button { height: 32px; background: transparent; border: 0; color: var(--sub); }
+#scopeTabs [aria-pressed=true] { background: white; color: var(--green); font-weight: 600; box-shadow: 0 1px 4px #16342b21; }
+#closeTemplate { font-size: 24px; }
+.modelControls { display: flex; gap: 10px; margin: 14px 24px 0; align-items: center; }
+#modelList, #modelName { flex: 1; }
+#removeModel { color: #a03b36; }
+#modelHelp { margin: 12px 24px; font-size: 13px; color: var(--sub); }
+#modelStats { color: var(--green); }
+#weights { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-content: start; gap: 0 28px;
+  background: #f7faf9; padding-top: 8px; border-top: 1px solid var(--line); }
+#weights label { display: grid; grid-template-columns: 82px 1fr 54px 80px; gap: 8px; align-items: center;
+  height: 48px; border-bottom: 1px solid #e4ecea; }
+#weights label:focus-within { color: var(--green); }
+#weights i { background: linear-gradient(to right,#159679 var(--share),#e3ece9 var(--share));
+  width: 100%; height: 8px; border-radius: 6px; }
+#weights input { height: 31px; padding: 0 5px; text-align: right; }
+#weights small { text-align: right; color: var(--sub); font-size: 13px; }
+#templateDialog input[readonly] { background: #eef4f2; border-color: transparent; }
+input[type=checkbox] { height: auto; vertical-align: middle; accent-color: var(--green); }
+#updateStatus { overflow-wrap: anywhere; color: var(--green); margin-top: 12px; }
+#updateDialog .explain { line-height: 1.8; margin-top: 12px; }
+#updates { color: var(--green); }
+#message { white-space: pre-line; }
+
+#templateForm.short { height: min(572px,88vh); }

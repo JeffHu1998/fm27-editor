@@ -385,7 +385,11 @@ function applyFilter(e) {
   $('filters').close()
   refresh()
 }
-function editDialog() {
+let editTarget
+function editDialog(target) {
+  editTarget = target
+  const person = target
+  $('restore').disabled = !target.changed
   $('editTitle').textContent = '编辑 · ' + person.name
   $('scorePreview').textContent = `评分 ${person.score.toFixed(1)}　性价比 ${bargainText(person)}`
   let version = 0
@@ -397,7 +401,7 @@ function editDialog() {
       $('scorePreview').textContent = '属性须为 1–20 的整数'
       return
     }
-    const value = fields.value.disabled ? null : fields.value.valueAsNumber
+    const value = fields.value.disabled ? person.value : fields.value.valueAsNumber
     if (!fields.value.disabled && !fields.value.validity.valid) {
       $('scorePreview').textContent = '请输入 0 至 3 亿之间的整数身价'
       return
@@ -409,7 +413,7 @@ function editDialog() {
   }
   $('editFields').innerHTML =
     `<p class="note">属性范围 1–20。应用后会重新评分，点击“另存副本”才会生成新的 .fm 文件。写档功能为实验性，尚未验证游戏内载入。</p>
-   <div class="editGrid"><label>存档身价（英镑）<input type="number" min="0" max="300000000" name="value" value="${person.value ?? ''}" ${person.value == null ? 'disabled' : 'required'}></label>
+   <div class="editGrid"><label>存档身价（英镑）<input type="number" min="0" max="300000000" name="value" value="${person.value ?? ''}" ${person.value == null || person.value > 300000000 ? 'disabled title="身价未知或超过可编辑范围"' : 'required'}></label>
    ${Object.entries(schema.groups)
      .map(
        ([k, ids]) =>
@@ -428,7 +432,7 @@ function editDialog() {
   $('editFields').scrollTop = 0
 }
 async function edit(values) {
-  const id = person.eid
+  const id = editTarget.eid
   await call('edit', { id, values })
   $('editor').close()
   await refresh(page, id)
@@ -438,7 +442,7 @@ async function init() {
   schema.names.forEach((n, i) => (fields['a' + i] = n))
   document.querySelectorAll('[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)))
   $('position').innerHTML =
-    '<option value="">全部位置</option>' +
+    '<option value="">全部位置</option><option value="outfield">排除门将</option>' +
     schema.positions.map((n, i) => `<option value="${i}">${n}</option>`).join('')
   $('open').onclick = () => openFile()
   for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
@@ -503,13 +507,18 @@ async function init() {
     e.preventDefault()
     edit(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)])))
   }
-  $('restore').onclick = () => edit({})
+  $('restore').onclick = () => { if (confirm('还原该球员的全部修改？')) edit({}) }
   document.querySelectorAll('.close').forEach((el) => (el.onclick = () => el.closest('dialog').close()))
   window.onkeydown = (e) => {
     if (document.querySelector('dialog[open]') || !$('loading').hidden) return
     if (e.ctrlKey && e.key === 'o') {
       e.preventDefault()
       openFile()
+      return
+    }
+    if (e.ctrlKey && e.key === 's') {
+      e.preventDefault()
+      $('save').click()
       return
     }
     if (e.target.matches('input,select')) return
@@ -527,6 +536,7 @@ async function init() {
       }
     }
   }
+  initSettings()
   if (schema.auto) await openFile(true)
   else $('status').textContent = '点击「读取存档」选择 .fm 文件'
 }

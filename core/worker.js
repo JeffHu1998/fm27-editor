@@ -4,21 +4,24 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { open, saveCopy, check } = require('./archive')
+const { compile } = require('./ratings')
 const { parse } = require('./reader')
 const { Roster } = require('./roster')
 const { managedSquad, importLists } = require('./collections')
 const { savedCandidates } = require('./candidates')
 let roster, data
 const handlers = {
-  load(file) {
+  load(input) {
+    const file = typeof input === 'string' ? input : input.file
+    const scoring = compile(input.settings)
     const start = performance.now()
     const stat = fs.statSync(file)
     check(stat.isFile() && stat.size > 44 && stat.size < 0x80000000, '文件为空、过大或不是有效存档。')
     const raw = fs.readFileSync(file)
     const { bytes, build, entries } = open(raw)
-    const { players, date, stats } = parse(bytes)
+    const { players, date, stats } = parse(bytes, scoring)
     const team = managedSquad(raw, entries, players)
-    roster = new Roster(players, bytes)
+    roster = new Roster(players, bytes, scoring)
     const candidates = savedCandidates(raw, entries, roster.byId)
     for (const group of candidates) roster.setPool(group.info.pool, group.members)
     if (team) {
@@ -48,6 +51,7 @@ const handlers = {
     roster.setPool('shortlist', members)
     return info
   },
+  rescore: (settings) => roster.rescore(settings),
   query: (q) => roster.query(q),
   detail: (id) => roster.detail(id),
   preview: (q) => roster.preview(q),

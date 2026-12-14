@@ -6,11 +6,11 @@ const { names } = require('../core/schema')
 const { Roster } = require('../core/roster')
 
 // Independently transcribed from the image's Δ column (tenths of a point).
-const strengths = [137, 100, 69, 47, 32, 31, 30, 24, 24, 23]
+const strengths = [116, 100, 41, 39, 36, 24, 24, 23, 22, 22]
 test('GK: all ten printed strengths are proportional and strictly increasing at every level', () => {
   assert.equal(
     keeperIds.map((id) => names[id]).join(' '),
-    '反应 灵活 掌控禁区 集中 手抛球 制空能力 大脚开球 预判 团队合作 传球',
+    '反应 灵活 掌控禁区 大脚开球 制空能力 预判 团队合作 传球 勇敢 镇定',
   )
   for (const [i, id] of keeperIds.entries()) {
     const attrs = Array(62).fill(12)
@@ -20,18 +20,18 @@ test('GK: all ten printed strengths are proportional and strictly increasing at 
       attrs[id]++
       const after = rate(attrs, true, 0)
       const row = after.rows[i]
-      assert.equal(after.strengthSum, 51.7)
+      assert.equal(after.strengthSum, 44.7)
       assert.equal(row.strength, strengths[i] / 10)
-      assert.equal(row.weight, strengths[i] / 517)
+      assert.equal(row.weight, strengths[i] / 447)
       assert.ok(after.score > before, names[id])
-      assert.equal(after.score, Math.round(600 + ((level + 1 - 12) * 50 * strengths[i]) / 517) / 10)
+      assert.equal(after.score, Math.round(600 + ((level + 1 - 12) * 50 * strengths[i]) / 447) / 10)
     }
   }
 })
 test('GK: only the ten weighted attributes determine the final score', () => {
   for (const [levels, expected] of [
-    [[14, 15, 7, 9, 6, 11, 10, 10, 8, 5], 55.2], // Tibo Herbots
-    [[19, 12, 16, 16, 15, 18, 16, 15, 14, 13], 79.0], // Courtois
+    [[14, 15, 7, 9, 6, 11, 10, 10, 8, 5], 55.9],
+    [[19, 12, 16, 16, 15, 18, 16, 15, 14, 13], 78.1],
   ]) {
     for (const background of [1, 8, 12, 20]) {
       const attrs = Array(62).fill(background)

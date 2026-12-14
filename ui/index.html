@@ -20,8 +20,10 @@
       </div>
       <strong>球探工作台</strong><b class="version">FM27</b>
       <div class="file" id="file">尚未打开存档</div>
+      <button id="templates">评分模板</button>
+      <button id="updates">版本更新</button>
       <button id="open" class="primary"><i data-icon="folder"></i>读取存档</button>
-      <button id="save" disabled><i data-icon="save"></i>另存副本</button>
+      <button id="save" title="另存副本 (Ctrl+S)" disabled><i data-icon="save"></i>另存副本</button>
     </header>
     <main>
       <section id="database">
@@ -96,6 +98,47 @@
       </section>
       <aside id="profile"><div class="empty">选择球员查看档案</div></aside>
     </main>
+    <dialog id="templateDialog" aria-labelledby="templateTitle">
+      <form id="templateForm">
+        <div class="dialogTitle">
+          <h2 id="templateTitle">评分模板</h2>
+          <div id="scopeTabs">
+            <button type="button" data-scope="field">全部位置（除门将外）</button>
+            <button type="button" data-scope="keeper">门将</button>
+          </div>
+          <button type="button" id="closeTemplate" class="quiet" aria-label="关闭">×</button>
+        </div>
+        <div class="modelControls">
+          <select id="modelList" aria-label="选择模板"></select>
+          <button type="button" id="newModel">＋ 新建</button>
+          <button type="button" id="cloneModel">复制</button>
+          <button type="button" id="removeModel">删除</button>
+        </div>
+        <div class="modelControls">
+          <input id="modelName" required maxlength="32" placeholder="模板名称" aria-label="模板名称">
+          <input id="findWeight" type="search" placeholder="搜索属性" aria-label="搜索属性">
+          <label><input id="onlyUsed" type="checkbox"> 只看已选</label>
+        </div>
+        <p id="modelHelp"></p>
+        <div class="body" id="weights"></div>
+        <div class="actions">
+          <strong id="modelStats" aria-live="polite"></strong>
+          <span class="spacer"></span>
+          <button type="button" id="defaultModel">恢复默认</button>
+          <button id="applyModel" class="primary">保存并启用</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="updateDialog" aria-labelledby="updateTitle">
+      <div class="dialogTitle"><h2 id="updateTitle"></h2><button class="close quiet" aria-label="关闭">×</button></div>
+      <div class="body">
+        <label><input type="checkbox" id="autoUpdate"> 启动时自动检查、下载并解压新版</label>
+        <p class="explain">默认关闭。仅连接 GitHub 检查版本和下载便携包，不上传存档。校验 SHA-256 后在当前文件夹旁解压，旧版和当前会话保留。请从新文件夹启动新版。</p>
+        <p id="updateStatus" role="status"></p>
+      </div>
+      <div class="actions"><button id="releasePage">GitHub 发布页</button>
+        <button id="cancelUpdate" hidden>取消下载</button><button id="checkUpdate">检查更新</button><button id="getUpdate" class="primary" hidden></button></div>
+    </dialog>
     <dialog id="filters">
       <form id="filterForm">
         <div class="dialogTitle">
@@ -183,6 +226,7 @@
     </dialog>
     <script src="profile.js"></script>
     <script src="deals.js"></script>
+    <script src="settings.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

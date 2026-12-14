@@ -55,55 +55,85 @@ function curve(id, referenceTotal, deltas) {
   }
 }
 const curves = source.map(([id, total, ...deltas]) => curve(id, total, deltas))
-// Use the printed Δ column directly. Individual win rates are rounded
-// independently, so subtracting the endpoints gives different weights.
-const keeperKeys = keeperRates.slice(0, 10)
-const keeperIds = keeperKeys.map(([id]) => id)
-const keeperStrength = keeperKeys.reduce((sum, [, strength]) => sum + strength, 0)
-function rateKeeper(attrs, detail) {
-  let weightedSum = 0
-  const rows = []
-  for (const key of keeperKeys) {
-    const [id, strength] = key
-    const level = attrs[id]
-    weightedSum += level * strength
-    if (detail) {
-      const weight = strength / keeperStrength
-      rows.push({
-        id,
-        level,
-        weight,
-        strength: strength / 10,
-        points: 5 * level * weight,
-        rates: key.slice(2).map((n) => n / 10),
-      })
+const { names } = require('./schema')
+const keeperIds = keeperRates.map(([id]) => id)
+const defaults = [
+  { id: 'field', name: '全部位置（除门将外）', scope: 'field', mode: 'curve', rows: curves.map(c => [c.id, 1]) },
+  { id: 'keeper', name: '门将', scope: 'keeper', mode: 'linear', rows: keeperRates.map(([id, w]) => [id, w / 10]) },
+]
+function validateSettings({ custom = [], active = {}, autoUpdate = false } = {}) {
+  const invalid = () => { throw Error('评分设置无效，请检查模板和权重。') }
+  if (!Array.isArray(custom) || custom.length > 200 || typeof autoUpdate !== 'boolean') invalid()
+  const models = new Map(defaults.map(m => [m.id, m]))
+  const list = custom.map(({ id, name, scope, mode, rows }) => {
+    if (typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(id) || models.has(id) ||
+        !['field', 'keeper'].includes(scope) || !['curve', 'linear'].includes(mode) ||
+        (mode === 'curve' && scope !== 'field') || !Array.isArray(rows) || !rows.length || rows.length > names.length) invalid()
+    if (typeof name !== 'string' || !name.trim() || name.length > 32 ||
+        [...models.values()].some(m => m.scope === scope && m.name === name.trim()))
+      throw Error('请填写不重复的模板名称，最多 32 个字符。')
+    const seen = new Set()
+    const entries = rows.map(([i, w]) => {
+      if (!Number.isInteger(i) || !names[i] || seen.has(i) || !(w > 0 && w <= 100) ||
+          !Number.isInteger(w * 10) || (mode === 'curve' && !curves.some(c => c.id === i))) invalid()
+      seen.add(i)
+      return [i, w]
+    })
+    const template = { id, name: name.trim(), scope, mode, rows: entries }
+    models.set(id, template)
+    return template
+  })
+  const chosen = {}
+  for (const scope of ['field', 'keeper']) {
+    chosen[scope] = active[scope] ?? scope
+    if (models.get(chosen[scope])?.scope !== scope) invalid()
+  }
+  return { custom: list, active: chosen, autoUpdate }
+}
+function compile(settings = {}) {
+  const { active, custom } = validateSettings(settings)
+  function build(scope) {
+    const model = [...defaults, ...custom].find(m => m.id === active[scope])
+    const info = { goalkeeper: scope === 'keeper', mode: model.mode, template: model.name, builtin: model.id === scope }
+    if (model.mode === 'linear') {
+      // Keep the printed deltas in integer tenths until the final rounding.
+      const keys = model.rows.map(([id, weight]) => [id, Math.round(weight * 10)])
+      const total = keys.reduce((sum, [, w]) => sum + w, 0)
+      return (attrs, detail) => {
+        let sum = 0
+        const rows = []
+        for (const [id, w] of keys) {
+          const level = attrs[id]
+          sum += level * w
+          if (detail) rows.push({
+            id, level, weight: w / total, strength: w / 10, points: 5 * level * w / total,
+            rates: info.builtin ? keeperRates.find(r => r[0] === id).slice(2).map(n => n / 10) : undefined,
+          })
+        }
+        return { ...info, score: Math.round(sum * 50 / total) / 10, used: keys.length,
+          strengthSum: total / 10, weightedMean: sum / total, rows }
+      }
+    }
+    const scaled = model.rows.map(([id, multiplier]) => {
+      const base = curves.find(c => c.id === id)
+      return { ...curve(id, base.referenceTotal, base.deltas.map(n => n * multiplier)), multiplier }
+    })
+    return (attrs, detail) => {
+      let sum = 0, max = 0, used = 0
+      const rows = []
+      for (const c of scaled) {
+        const level = attrs[c.id]
+        if (!level) continue
+        sum += c.values[level] - c.low
+        max += c.high - c.low
+        used++
+        if (detail) rows.push({ ...c, level, gain: c.values[level], points: c.values[level] - c.low })
+      }
+      if (detail) for (const r of rows) r.points *= 100 / max
+      return { ...info, score: max ? Math.round((sum * 1000) / max) / 10 : null, used, rows }
     }
   }
-  const score = Math.round((weightedSum * 50) / keeperStrength) / 10
-  return {
-    score,
-    used: keeperKeys.length,
-    strengthSum: keeperStrength / 10,
-    weightedMean: weightedSum / keeperStrength,
-    rows,
-    goalkeeper: true,
-  }
+  const field = build('field'), keeper = build('keeper')
+  return (attrs, detail = false, best) => (best === 0 ? keeper : field)(attrs, detail)
 }
-function rate(attrs, detail = false, best) {
-  if (best === 0) return rateKeeper(attrs, detail)
-  let sum = 0,
-    max = 0,
-    used = 0
-  const rows = []
-  for (const c of curves) {
-    const level = attrs[c.id]
-    if (!level) continue
-    sum += c.values[level] - c.low
-    max += c.high - c.low
-    used++
-    if (detail) rows.push({ ...c, level, gain: c.values[level], points: c.values[level] - c.low })
-  }
-  if (detail) for (const r of rows) r.points *= 100 / max
-  return { score: max ? Math.round((sum * 1000) / max) / 10 : null, used, rows, goalkeeper: false }
-}
-module.exports = { rate, curves, keeperIds, knots }
+module.exports = { rate: compile(), compile, defaults, validateSettings, curves, keeperIds, knots }

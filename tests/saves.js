@@ -124,13 +124,22 @@ function verify(file, roundtrip) {
     console.log('GK', keepers.length)
   }
   if (!roundtrip) return
-  const player = players[0]
+  const player = players.find(p => p.value != null && p.best !== 0) || players[0]
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fm27-check-'))
   const target = path.join(temp, 'roundtrip.fm')
   try {
-    const values = { a38: player.attrs[38] === 11 ? 12 : 11, a57: player.attrs[57] === 12 ? 13 : 12 }
+    const values = Object.fromEntries([...player.attrs].map((v, i) => ['a' + i, v === 20 ? 1 : v + 1]))
+    if (player.value != null) values.value = player.value === 123456 ? 0 : 123456
     roster.edit({ id: player.eid, values })
+    const other = keepers.find(p => p !== player)
+    if (other) roster.edit({ id: other.eid, values: { a21: other.attrs[21] === 20 ? 1 : 20 } })
     const changed = roster.patched()
+    const expected = Buffer.from(bytes)
+    for (let i = 0; i < 54; i++) expected[player.p + i] = values['a' + i] * 5
+    for (let i = 54; i < 62; i++) expected[player.hidden + i - 54] = values['a' + i]
+    if (player.value != null) expected.writeUInt32LE(values.value, player.p + 54)
+    if (other) expected[other.p + 21] = other.attrs[21] * 5
+    assert.ok(changed.equals(expected))
     saveCopy(raw, changed, target)
     const copy = fs.readFileSync(target)
     const reopened = open(copy)
@@ -146,7 +155,12 @@ function verify(file, roundtrip) {
             .equals(raw.subarray(old.start, old.start + old.length)),
         )
     })
-    const after = parse(reopened.bytes).players.find((p) => p.eid === player.eid)
+    const reloaded = parse(reopened.bytes).players
+    assert.equal(reloaded.length, players.length)
+    const after = reloaded.find((p) => p.eid === player.eid)
+    assert.deepEqual(after.attrs, player.attrs)
+    assert.equal(after.value, player.value)
+    if (other) assert.deepEqual(reloaded.find(p => p.eid === other.eid).attrs, other.attrs)
     assert.equal(after.attrs[38], values.a38)
     assert.equal(after.attrs[57], values.a57)
     assert.equal(after.score, roster.detail(player.eid).score)

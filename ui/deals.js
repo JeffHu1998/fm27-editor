@@ -127,7 +127,7 @@ function acquisition(p) {
     ${fact('普通解约金', p.release == null ? '未识别' : exact(p.release))}
     ${p.conditional ? fact('其他条款金额', exact(p.conditional) + '　条件待核，不计入估算') : ''}
     <div class="statHead">三年引援预算</div>
-    ${fact('预计转会费', moneyFull(p.fee) + '　' + p.source)}
+    ${fact('预计转会费', p.fee == null ? '待确认' : moneyFull(p.fee) + '　' + p.source)}
     ${fact('工资支出', p.salary == null ? '周薪未知' : exact(p.weekly) + ' × 156 周 = ' + exact(p.salary))}
     ${fact('签字费 / 经纪费', [p.plan?.signing, p.plan?.agent].map((n) => (n == null ? '未计' : exact(n))).join(' / '))}
     ${fact('三年成本', moneyFull(p.cost))}

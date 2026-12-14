@@ -67,12 +67,12 @@ function stat(name, value, changed = false) {
 function group(name, ids, p) {
   return `<section><div class="statHead">${name}<small>${ids.length} 项</small></div>${ids.map((i) => stat(schema.names[i], p.attrs[i], p.changes['a' + i])).join('')}</section>`
 }
-function keeperBreakdown(p, raw) {
+function linearBreakdown(p, raw) {
   const { rows, strengthSum, weightedMean, used } = p.rating
-  const summary = `<div class="note">门将评分 <b>${p.score.toFixed(1)} / 100</b>　加权平均 ${weightedMean.toFixed(3)} / 20<br>
-    ${used} 项属性按原图总强度分配权重。加权平均值乘以 5 得到评分。每项属性提高都会加分。</div>
+  const summary = `<div class="note">${esc(p.rating.template)} <b>${p.score.toFixed(1)} / 100</b>　加权平均 ${weightedMean.toFixed(3)} / 20<br>
+    ${used} 项属性按${p.rating.builtin ? '原图强度' : '自定义权值'}分配权重。加权平均值乘以 5 得到评分。</div>
     <div class="curveHeader"><strong>${raw ? '原图胜率（%，仅供参考）' : '关键属性与得分'}</strong>
-    <button type="button" id="toggleRates" class="quiet">${raw ? '返回评分明细' : '查看六档胜率'}</button></div>`
+    <button type="button" id="toggleRates" ${p.rating.builtin ? '' : 'hidden'} class="quiet">${raw ? '返回评分明细' : '查看六档胜率'}</button></div>`
   if (raw) {
     const headings = ['L1', 'L4', 'L8', 'L12', 'L16', 'L20']
     return (
@@ -85,29 +85,29 @@ function keeperBreakdown(p, raw) {
   }
   return (
     summary +
-    '<div class="keeperRow keeperLabels"><span>属性与等级</span><span>强度</span><span>权重</span><span>得分</span></div>' +
+    `<div class="keeperRow keeperLabels"><span>属性与等级</span><span>${p.rating.builtin ? '强度' : '权值'}</span><span>权重</span><span>得分</span></div>` +
     rows
       .map(
         (r) =>
           `<div class="keeperRow" title="${schema.names[r.id]}每提高 1 点，评分增加约 ${(5 * r.weight).toFixed(3)} 分">${stat(schema.names[r.id], r.level, p.changes['a' + r.id])}<span>${r.strength.toFixed(1)}</span><span>${(r.weight * 100).toFixed(2)}%</span><strong>${r.points.toFixed(2)}</strong></div>`,
       )
       .join('') +
-    `<p class="explain">强度单位为百分点。单项权重 = 该项强度 ÷ ${strengthSum.toFixed(1)}。总分按未舍入的权重计算，悬停可查看每升一级的加分。</p>`
+    `<p class="explain">单项权重 = 该项权值 ÷ ${strengthSum.toFixed(1)}。总分按未舍入的权重计算，悬停可查看每升一级的加分。</p>`
   )
 }
 function breakdown(p, raw = false) {
-  if (p.rating.goalkeeper) return keeperBreakdown(p, raw)
+  if (p.rating.mode === 'linear') return linearBreakdown(p, raw)
   const fmt = (n) => (n > 0 ? '+' : '') + n.toFixed(1)
   const headings = ['1–4', '4–8', '8–12', '12–16', '16–20']
   const rows = p.rating.rows.map((r) => {
-    const title = `${schema.names[r.id]} ${r.level}　当前累计 ${fmt(r.gain)} 个百分点　20 级累计 ${fmt(r.values[20])} 个百分点　图中总强度仅供对照 ${fmt(r.referenceTotal)} 个百分点`
+    const title = `${schema.names[r.id]} ${r.level}　倍率 ${r.multiplier}　当前累计 ${fmt(r.gain)} 个百分点　20 级累计 ${fmt(r.values[20])} 个百分点　图中总强度仅供对照 ${fmt(r.referenceTotal)} 个百分点`
     const cells = r.deltas.map(
       (d, j) =>
         `<span class="${d < 0 ? 'neg' : 'pos'} ${j === Math.max(0, Math.ceil(r.level / 4) - 1) ? 'current' : ''}">${fmt(d)}</span>`,
     )
     return `<div class="curve" title="${title}"><label>${schema.names[r.id]} ${r.level}</label>${cells.join('')}<b>${r.points.toFixed(2)}</b></div>`
   })
-  return `<div class="note">外场评分 <b>${p.score.toFixed(1)} / 100</b>　已计入 ${p.rating.used} 项属性<br>按属性强势区间表逐段累加原始正负增益。档内按等级线性插值，再按理论最低和最高贡献折算为百分制。</div>
+  return `<div class="note">${esc(p.rating.template)} <b>${p.score.toFixed(1)} / 100</b>　已计入 ${p.rating.used} 项属性<br>按属性强势区间表逐段累加原始正负增益。档内按等级线性插值，再按理论最低和最高贡献折算为百分制。</div>
    <div class="curveHeader"><strong>区间增益（百分点）</strong></div>
    <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>得分</b></div>
    ${rows.join('')}
@@ -126,7 +126,7 @@ function tabContent(p) {
   if (tab === 1) return breakdown(p)
   if (tab === 2)
     return (
-      '<div class="note">位置熟练度为 1–20。列表显示最高熟练度位置，位置筛选包含熟练度达到 15 的所有位置。</div>' +
+      '<div class="note">位置熟练度为 1–20。列表显示最高熟练度位置，具体位置包含熟练度达到 15 的所有位置，“排除门将”按主位置筛选。</div>' +
       schema.positions.map((n, i) => stat(n, p.pos[i])).join('')
     )
   return (
@@ -168,7 +168,7 @@ function renderProfile(p) {
       .join('')}</div>
     <div class="tabs">${['全部属性', '评分明细', '位置', '球员信息', '引援分析'].map((x, i) => `<button data-tab="${i}" class="${i === tab ? 'active' : ''}">${x}</button>`).join('')}</div>
     <div class="detailScroll">${tabContent(p)}</div>`
-  $('edit').onclick = editDialog
+  $('edit').onclick = () => editDialog(p)
   if (tab === 1 && p.rating.goalkeeper) {
     const panel = document.querySelector('.detailScroll')
     panel.onclick = (event) => {

@@ -1,5 +1,5 @@
 'use strict'
-const { rate } = require('./ratings')
+const { rate, compile } = require('./ratings')
 const { check } = require('./archive')
 const { names } = require('./schema')
 const { ValueIndex } = require('./value-index')
@@ -127,7 +127,7 @@ function predicate(
     )
       return false
     if (edited && !edits.has(p.eid)) return false
-    if (position !== '' && p.pos[Number(position)] < 15) return false
+    if (position === 'outfield' ? p.best === 0 : position !== '' && !(p.pos[Number(position)] >= 15)) return false
     if (clubKey && !p.club.toLowerCase().includes(clubKey)) return false
     if (nation && !p.nation.includes(nation)) return false
     for (const f of filters) if (!f(p)) return false
@@ -136,7 +136,8 @@ function predicate(
   }
 }
 class Roster {
-  constructor(players, bytes) {
+  constructor(players, bytes, scoring = rate) {
+    this.rate = scoring
     this.players = players
     this.pools = new Map([['all', players]])
     this.market = new ValueIndex(players)
@@ -145,6 +146,30 @@ class Roster {
     this.byId = new Map(players.map((x) => [x.eid, x]))
     this.changes = new Map()
     this.original = new Map()
+  }
+  rescore(settings) {
+    const next = compile(settings)
+    // Rebuild all three comparison populations using the original save, then
+    // overlay pending player edits and manual budgets without changing pools.
+    const plans = new Map()
+    for (const p of this.players) {
+      if (p.plan) plans.set(p.eid, p.plan)
+      const base = this.original.get(p.eid)
+      if (base) p.value = base.value
+      const r = next(base?.attrs ?? p.attrs, false, p.best)
+      p.score = r.score
+      p.used = r.used
+    }
+    this.rate = next
+    this.market = new ValueIndex(this.players)
+    this.recruitment = new Recruitment(this.players)
+    for (const id of new Set([...this.changes.keys(), ...plans.keys()])) {
+      const p = this.byId.get(id)
+      p.value = this.changes.get(id)?.value ?? p.value
+      Object.assign(p, this.preview({ id, attrs: p.attrs, value: p.value }))
+      this.recruitment.update(p, plans.get(id) ?? null)
+    }
+    this.last = null
   }
   setPool(key, players) {
     this.pools.set(key, players)
@@ -199,7 +224,7 @@ class Roster {
       birth: p.birth,
       attrs: [...p.attrs],
       pos: [...p.pos],
-      rating: rate(p.attrs, true, p.best),
+      rating: this.rate(p.attrs, true, p.best),
       salary: p.salary,
       weekly: p.weekly,
       plan: p.plan,
@@ -222,7 +247,7 @@ class Roster {
   preview({ id, attrs, value }) {
     const player = this.byId.get(id)
     check(id == null || player, '球员记录无效')
-    const { score } = rate(attrs, false, player?.best)
+    const { score } = this.rate(attrs, false, player?.best)
     return { score, ...this.market.evaluate(score, value) }
   }
   edit({ id, values }) {
@@ -235,7 +260,7 @@ class Roster {
     for (const [key, v] of Object.entries(values)) {
       check(Number.isInteger(v), '只能输入整数')
       if (key === 'value') {
-        check(initial.value != null && v >= 0 && v <= 300000000, '身价范围为 0 到 3 亿英镑')
+        check(initial.value != null && v >= 0 && (v <= 300000000 || v === initial.value), '身价范围为 0 到 3 亿英镑')
         value = v
       } else {
         check(attrKey(key) && v >= 1 && v <= 20, '属性须为 1 到 20 的整数')
@@ -260,13 +285,14 @@ class Roster {
     const b = Buffer.from(this.bytes)
     for (const [id, changes] of this.changes) {
       const { p, hidden } = this.byId.get(id)
+      check(Number.isSafeInteger(p) && p >= 0 && p + 58 <= b.length, '球员数据位置无效，已取消写入')
       for (const [key, v] of Object.entries(changes)) {
         if (key === 'value') b.writeUInt32LE(v, p + 54)
         else {
           const i = Number(key.slice(1))
           if (i < 54) b[p + i] = v * 5
           else {
-            check(hidden > 0)
+            check(Number.isSafeInteger(hidden) && hidden >= p + 58 && hidden + 8 <= b.length, '隐藏属性位置无效，已取消写入')
             b[hidden + i - 54] = v
           }
         }

@@ -139,7 +139,7 @@ function identity(b, start, end, tables, year) {
     }
   }
 }
-function parse(b) {
+function parse(b, scoring = rate) {
   const year = w(b, 52),
     day = w(b, 50) & 511
   check(year >= 2025 && year < 3000 && day >= 1 && day <= 366, '不支持此日期布局，请检查 FM27 版本')
@@ -201,7 +201,7 @@ function parse(b) {
     const uid = u(b, q + 4),
       value = u(b, p + 54)
     if (!club && !contract.team && value === 0) contract.status = '疑似自由身'
-    const { score, used } = rate(attrs, false, best)
+    const { score, used } = scoring(attrs, false, best)
     const keys = []
     for (let i = 0; i < pos.length; i++) if (pos[i] >= 15) keys.push(positions[i], codes[i])
     const search = [name, simple, full, uid, nation, club?.name, club?.full, contract.owner, ...keys]

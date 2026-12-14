@@ -76,6 +76,10 @@ function open(data) {
 function saveCopy(data, bytes, file) {
   const { db, manifest, entries, end } = index(data)
   check(bytes.length === db.size)
+  const sorted = [...entries].sort((a, b) => a.start - b.start)
+  check(sorted.filter(e => e.name === 'game_db.dat').length === 1 &&
+    sorted.every((e, i) => !i || e.start >= sorted[i - 1].start + sorted[i - 1].length),
+    '数据库条目重复或存在重叠，已取消写入')
   const pack = (buf) =>
     z.zstdCompressSync(buf, {
       params: {
