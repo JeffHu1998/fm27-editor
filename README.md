@@ -19,12 +19,12 @@ Windows x64 离线桌面工具，用于读取 Football Manager 27 生涯存档�
 
 ## 第一次使用
 
-1. 下载发布页中的 **FM27Editor-v1.2.3-win-x64.zip**。直接下载源码的压缩包不含运行环境。
+1. 下载发布页中的 **FM27Editor-v1.3.0-win-x64.zip**。直接下载源码的压缩包不含运行环境。
 2. 把整个 ZIP 解压到可用的文件夹，双击 **FM27Editor.exe**。无需安装 Node.js、管理员权限或启动游戏。移动时请保留同目录下的资源和库。
 3. 游戏完成保存后，按 **Ctrl+O** 选择 .fm 存档。按 **候选名单** 切换默认、自定义和全部去重分组，按 **高级筛选** 叠加条件。
 4. **另存副本仍在试验阶段**。先备份原档，给副本指定新文件名，确认可在游戏内载入并继续推进后再使用。
 
-发布包未做代码签名。可用 PowerShell 执行 `Get-FileHash .\FM27Editor-v1.2.3-win-x64.zip -Algorithm SHA256`，对照同一发布页的 .sha256 文件。
+发布包未做代码签名。可用 PowerShell 执行 `Get-FileHash .\FM27Editor-v1.3.0-win-x64.zip -Algorithm SHA256`，对照同一发布页的 .sha256 文件。
 
 ## 数据与清理
 
