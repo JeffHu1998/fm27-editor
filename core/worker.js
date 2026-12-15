@@ -21,7 +21,7 @@ const handlers = {
     check(stat.isFile() && stat.size > 44 && stat.size < 0x80000000, '文件为空、过大或不是有效存档。')
     const raw = fs.readFileSync(file)
     const { bytes, build, entries } = open(raw)
-    const { players, firstTeams, date, stats } = parse(bytes, scoring)
+    const { players, firstTeams, clubs, date, stats } = parse(bytes, scoring)
     const database = input.database || (input.gamePathFile && findDatabase(input.gamePathFile))
     let originals
     if (database) {
@@ -29,7 +29,7 @@ const handlers = {
       catch { /* An incompatible installation must not block the save. */ }
     }
     applyEnglish(players, originals || new Map())
-    const team = managedSquad(raw, entries, players, firstTeams, database)
+    const team = managedSquad(raw, entries, players, firstTeams, database, clubs)
     if (team) for (const p of team.first) p.loanedOut = p.onLoan && p.clubUid !== team.clubUid
     roster = new Roster(players, bytes, scoring)
     const candidates = savedCandidates(raw, entries, roster.byId)

@@ -35,9 +35,26 @@ function cursor(bytes, start) {
   }
 }
 
+// A dual appointment can have a "club / country" label and an ID that
+// doesn't identify the club. Match whole names before splitting (e.g. B/G).
+function resolveClub(label, uid, clubs) {
+  const original = { club: label, clubUid: uid }
+  if (!clubs || !/[\/／]/.test(label)) return original
+  const parts = new Set(label.split(/[\/／]/).map(s => s.trim()).filter(Boolean))
+  const whole = new Map(), matches = new Map()
+  for (const club of clubs.values()) {
+    if (club.name === label || club.full === label) whole.set(club.uid, club)
+    if (parts.has(club.name) || parts.has(club.full)) matches.set(club.uid, club)
+  }
+  const candidates = whole.size ? whole : matches
+  if (!candidates.size) return original
+  const selected = candidates.get(uid) || (candidates.size === 1 && candidates.values().next().value)
+  return selected ? { club: selected.name, clubUid: selected.uid } : { club: label, clubUid: null }
+}
+
 // The summary identifies the managed club. Its name/number list can omit
 // senior players, so only use it as a fallback when the team vector is absent.
-function summary(bytes, firstTeams) {
+function summary(bytes, firstTeams, clubs) {
   check(bytes.toString('ascii', 2, 6) === 'tad.' && bytes.readUInt16LE(6) === 31)
   const c = cursor(bytes, 8)
   c.str()
@@ -49,9 +66,11 @@ function summary(bytes, firstTeams) {
   check(bytes[bytes.length - c.left()] === 1)
   c.skip(1)
   const manager = c.str(),
-    club = c.str(),
-    clubUid = c.int() - 1
-  check(manager && club && clubUid >= 0 && clubUid < 0xfffffffe)
+    label = c.str(),
+    uid = c.int() - 1
+  check(manager && label)
+  const { club, clubUid } = resolveClub(label, uid, clubs)
+  check(clubUid === null || (clubUid >= 0 && clubUid < 0xfffffffe))
   if (firstTeams?.get(clubUid)?.size) return { manager, club, clubUid }
   c.skip(538)
   const count = c.int()
@@ -86,17 +105,17 @@ function matchSquad(names, club, translated = new Map()) {
   }
   return { first, missing }
 }
-function managedSquad(raw, entries, players, firstTeams, database) {
+function managedSquad(raw, entries, players, firstTeams, database, clubs) {
   const member = entries.find((e) => e.name === 'save_game_summary.dat')
   if (!member || member.size > 4e6) return null
   let info
   try {
-    info = summary(unpack(raw.subarray(member.start, member.start + member.length), 4e6), firstTeams)
+    info = summary(unpack(raw.subarray(member.start, member.start + member.length), 4e6), firstTeams, clubs)
   } catch {
     // Unknown summary versions must not block loading the player database.
     return null
   }
-  const club = players.filter((p) => p.clubUid === info.clubUid)
+  const club = info.clubUid === null ? [] : players.filter((p) => p.clubUid === info.clubUid)
   const ids = firstTeams?.get(info.clubUid)
   if (ids?.size) {
     const first = players.filter(p => ids.has(p.eid))
@@ -109,7 +128,7 @@ function managedSquad(raw, entries, players, firstTeams, database) {
     }
   }
   let result = matchSquad(info.names, club)
-  if (database && result.missing.some(name => /\p{Script=Han}/u.test(name))) {
+  if (club.length && database && result.missing.some(name => /\p{Script=Han}/u.test(name))) {
     // Some careers migrated from older databases use different Chinese spellings.
     const aliases = new Map()
     for (const [dir, key] of [[database, 'lang'], [path.join(database, '../../2620/2620_fm'), 'lang_update']]) {

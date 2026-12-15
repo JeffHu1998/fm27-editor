@@ -26,7 +26,7 @@ function slf(...ids) {
   ])
 }
 
-function summaryFixture() {
+function summaryFixture(club = 'Club', uid = 10) {
   const summary = Buffer.concat([
     Buffer.from('03017461642e1f00', 'hex'),
     str('leagues'),
@@ -36,8 +36,8 @@ function summaryFixture() {
     Buffer.alloc(7),
     Buffer.from([1]),
     str('Manager'),
-    str('Club'),
-    num(11),
+    str(club),
+    num(uid + 1),
     Buffer.alloc(538),
     num(2),
     str('Player One'),
@@ -50,6 +50,58 @@ function summaryFixture() {
   return { raw, entries }
 }
 
+test('dual roles resolve the club before reading senior IDs, even if the national ID collides', () => {
+  const clubs = new Map([
+    [1, { uid: 2000260657, name: '深圳青年人', full: '深圳青年人足球俱乐部' }],
+    [2, { uid: 55, name: '深圳青年' }],
+  ])
+  const players = [
+    { eid: 1, clubUid: 2000260657, name: 'Player One' },
+    { eid: 2, clubUid: 2000260657, name: 'Reserve' },
+    { eid: 3, clubUid: 55, name: 'Player One' },
+    { eid: 4, clubUid: 99, name: 'Away' },
+  ]
+  const teams = new Map([[2000260657, new Set([1, 4])], [55, new Set([3])]])
+  for (const label of ['深圳青年人 / 中国', '中国／深圳青年人足球俱乐部']) {
+    const { raw, entries } = summaryFixture(label, 55)
+    const team = managedSquad(raw, entries, players, teams, null, clubs)
+    assert.equal(team.clubUid, 2000260657)
+    assert.equal(team.name, '深圳青年人')
+    assert.equal(team.source, 'ids')
+    assert.deepEqual(team.first, [players[0], players[3]])
+    assert.deepEqual(team.club, [players[0], players[1], players[3]])
+  }
+})
+test('dual roles recover both pools without a senior vector and never guess between namesakes', () => {
+  const { raw, entries } = summaryFixture('深圳青年人 / 中国', 999)
+  const players = [
+    { clubUid: 10, name: 'Player One' },
+    { clubUid: 10, name: 'Reserve' },
+    { clubUid: 12, name: 'Twin' },
+  ]
+  const clubs = new Map([[1, { uid: 10, name: '深圳青年人' }]])
+  const read = () => managedSquad(raw, entries, players, new Map(), null, clubs)
+  const team = read()
+  assert.equal(team.source, 'summary')
+  assert.deepEqual(team.first, [players[0]])
+  assert.deepEqual(team.missing, ['Twin'])
+  assert.deepEqual(team.club, players.slice(0, 2))
+  clubs.set(2, { uid: 12, name: '深圳青年人' })
+  assert.deepEqual(read().club, [])
+  assert.deepEqual(read().first, [])
+})
+test('preserve literal slashes and use a matching UID to disambiguate club names', () => {
+  const clubs = new Map([
+    [1, { uid: 10, name: 'A/B' }],
+    [2, { uid: 12, name: 'A' }],
+    [3, { uid: 13, name: 'A' }],
+  ])
+  for (const [label, uid, expected] of [['A/B', 12, 10], ['A / Country', 13, 13]]) {
+    const { raw, entries } = summaryFixture(label, uid)
+    const team = managedSquad(raw, entries, [], new Map(), null, clubs)
+    assert.equal(team.clubUid, expected)
+  }
+})
 test('senior IDs include players omitted from the summary and those away on loan', () => {
   const { raw, entries } = summaryFixture()
   const players = Array.from({ length: 35 }, (_, i) => ({

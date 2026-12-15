@@ -247,6 +247,6 @@ function parse(b, scoring = rate) {
     p = q + 11
   }
   check(players.length > 0, '没有识别到完整球员记录')
-  return { players, firstTeams, date, stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size } }
+  return { players, firstTeams, clubs, date, stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size } }
 }
 module.exports = { parse }

@@ -200,7 +200,7 @@ function chips() {
     details.onclick = () => notice([
       team.source === 'summary' ? '未识别到一线队成员表。存档摘要可能只含部分球员。' : '部分成员没有可读取的完整球员档案。',
       team.missing.length ? '未匹配名单\n' + team.missing.join('、') : '',
-      '可切换至「全梯队」核对其他球员。',
+      team.clubCount ? '可切换至「全梯队」核对其他球员。' : '未找到对应的俱乐部球员。请在「全部球员」中搜索俱乐部名称，核对存档中的队名。',
     ].filter(Boolean).join('\n\n'), '一线队名单')
     $('chips').prepend(details)
   }
