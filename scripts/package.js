@@ -59,7 +59,7 @@ try {
   for (const dir of ['core', 'ui']) {
     fs.mkdirSync(path.join(app, dir))
     for (const file of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-      if (file.isFile() && /\.(?:js|css|html)$/.test(file.name))
+      if (file.isFile() && (/\.(?:js|css|html)$/.test(file.name) || (dir === 'core' && file.name === 'scan.wasm')))
         fs.copyFileSync(path.join(root, dir, file.name), path.join(app, dir, file.name))
     }
   }

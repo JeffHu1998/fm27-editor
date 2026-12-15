@@ -1,9 +1,10 @@
 'use strict'
 const { check } = require('./archive')
 const latin = s => s && /\p{Script=Latin}/u.test(s) && !/[^\p{Script=Latin}\p{Mark}\p{P}\p{N}\s]/u.test(s)
+const substitutions = { ø: 'o', ı: 'i', ł: 'l', đ: 'd', ß: 'ss', æ: 'ae', œ: 'oe' }
 function fold(s) {
-  return s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/ø/g, 'o').replace(/ı/g, 'i')
-    .replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
+  if (/^[\x00-\x7f]*$/.test(s)) return s.toLowerCase()
+  return s.normalize('NFKD').toLowerCase().replace(/[\p{M}øıłđßæœ]/gu, ch => substitutions[ch] || '')
 }
 function applyEnglish(players, original) {
   for (const p of players) {

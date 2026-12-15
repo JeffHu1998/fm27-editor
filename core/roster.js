@@ -2,7 +2,7 @@
 const { fold } = require('./player-names')
 const { rate, compile } = require('./ratings')
 const { check } = require('./archive')
-const { names } = require('./schema')
+const { names, positions, codes } = require('./schema')
 const { ValueIndex } = require('./value-index')
 const { Recruitment, validatePlan } = require('./recruitment')
 const fields = new Set([
@@ -72,6 +72,13 @@ function summary(p, changed) {
     hasPlan: !!p.plan,
   }
 }
+function searchText(p) {
+  if (p.search != null) return p.search
+  const parts = [p.name, p.simple, p.full, p.uid, p.nation, p.club, p.clubFull, p.owner]
+  for (let i = 0; i < p.pos.length; i++) if (p.pos[i] >= 15) parts.push(positions[i], codes[i])
+  p.search = fold(parts.join(' '))
+  return p.search
+}
 function predicate(
   {
     text = '',
@@ -134,7 +141,7 @@ function predicate(
     if (clubKey && !p.club.toLowerCase().includes(clubKey)) return false
     if (nation && !p.nation.includes(nation)) return false
     for (const f of filters) if (!f(p)) return false
-    for (const w of words) if (!p.search.includes(w) && !p.englishSearch?.includes(w)) return false
+    for (const w of words) if (!p.englishSearch?.includes(w) && !searchText(p).includes(w)) return false
     return true
   }
 }
@@ -177,6 +184,19 @@ class Roster {
   setPool(key, players) {
     this.pools.set(key, players)
     this.last = null
+  }
+  // Start after the first query. Yield between batches so edits and paging
+  // stay responsive. A search can always compute any remaining keys itself.
+  warmSearch() {
+    if (this.warming) return
+    this.warming = true
+    let i = 0
+    const batch = () => {
+      const end = Math.min(i + 512, this.players.length)
+      while (i < end) searchText(this.players[i++])
+      if (i < this.players.length) setImmediate(batch)
+    }
+    setImmediate(batch)
   }
   query(q) {
     const { sort = 'score', desc = true, page = 0 } = q

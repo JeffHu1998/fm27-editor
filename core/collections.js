@@ -35,6 +35,18 @@ function cursor(bytes, start) {
   }
 }
 
+function humanManager(raw, entries) {
+  const entry = entries.find(e => e.name === 'humans.dat')
+  if (!entry || entry.size < 14 || entry.size > 64 * 1024 * 1024) return null
+  try {
+    const b = unpack(raw.subarray(entry.start, entry.start + entry.length), entry.size)
+    if (b.length !== entry.size || b.toString('ascii', 2, 6) !== 'tad.' ||
+        b.readUInt16LE(6) !== 24 || b.readUInt16LE(8) !== 1) return null
+    const eid = b.readUInt32LE(10)
+    return eid && eid !== 0xffffffff ? eid : null
+  } catch { return null }
+}
+
 // A dual appointment can have a "club / country" label and an ID that
 // doesn't identify the club. Match whole names before splitting (e.g. B/G).
 function resolveClub(label, uid, clubs) {
@@ -54,7 +66,7 @@ function resolveClub(label, uid, clubs) {
 
 // The summary identifies the managed club. Its name/number list can omit
 // senior players, so only use it as a fallback when the team vector is absent.
-function summary(bytes, firstTeams, clubs) {
+function summary(bytes, firstTeams, clubs, managedClub) {
   check(bytes.toString('ascii', 2, 6) === 'tad.' && bytes.readUInt16LE(6) === 31)
   const c = cursor(bytes, 8)
   c.str()
@@ -69,7 +81,9 @@ function summary(bytes, firstTeams, clubs) {
     label = c.str(),
     uid = c.int() - 1
   check(manager && label)
-  const { club, clubUid } = resolveClub(label, uid, clubs)
+  const { club, clubUid } = managedClub
+    ? { club: managedClub.name, clubUid: managedClub.uid }
+    : resolveClub(label, uid, clubs)
   check(clubUid === null || (clubUid >= 0 && clubUid < 0xfffffffe))
   if (firstTeams?.get(clubUid)?.size) return { manager, club, clubUid }
   c.skip(538)
@@ -105,17 +119,20 @@ function matchSquad(names, club, translated = new Map()) {
   }
   return { first, missing }
 }
-function managedSquad(raw, entries, players, firstTeams, database, clubs) {
+function managedSquad(raw, entries, players, firstTeams, database, clubs, managedClub) {
   const member = entries.find((e) => e.name === 'save_game_summary.dat')
-  if (!member || member.size > 4e6) return null
   let info
   try {
-    info = summary(unpack(raw.subarray(member.start, member.start + member.length), 4e6), firstTeams, clubs)
+    if (member && member.size <= 4e6)
+      info = summary(unpack(raw.subarray(member.start, member.start + member.length), 4e6), firstTeams, clubs, managedClub)
   } catch {
-    // Unknown summary versions must not block loading the player database.
-    return null
+    // The appointment and the member vector are independent of the summary.
   }
-  const club = info.clubUid === null ? [] : players.filter((p) => p.clubUid === info.clubUid)
+  if (!info && !managedClub) return null
+  info ??= { manager: '', club: managedClub.name, clubUid: managedClub.uid, names: [] }
+  const location = managedClub ? 'manager' : 'summary'
+  const youth = managedClub?.youth
+  const club = info.clubUid === null ? [] : players.filter(p => p.clubUid === info.clubUid || youth?.has(p.eid))
   const ids = firstTeams?.get(info.clubUid)
   if (ids?.size) {
     const first = players.filter(p => ids.has(p.eid))
@@ -123,7 +140,7 @@ function managedSquad(raw, entries, players, firstTeams, database, clubs) {
     const missing = [...ids].filter(id => !matched.has(id)).map(id => 'EID ' + id)
     return {
       manager: info.manager, name: info.club, clubUid: info.clubUid,
-      source: 'ids', total: ids.size, first, missing,
+      location, source: 'ids', total: ids.size, first, missing,
       club: [...new Set([...club, ...first])],
     }
   }
@@ -143,7 +160,7 @@ function managedSquad(raw, entries, players, firstTeams, database, clubs) {
       } catch { /* Unsupported language tables must not block the save. */ }
     }
   }
-  return { manager: info.manager, name: info.club, total: info.names.length, ...result, club, source: 'summary', clubUid: info.clubUid }
+  return { location, manager: info.manager, name: info.club, total: info.names.length, ...result, club, source: 'summary', clubUid: info.clubUid }
 }
 
 function unpackList(data) {
@@ -203,4 +220,4 @@ function importLists(files, players) {
     info: { names, total: ids.size, matched: matched.size, missing: missing.slice(0, 20) },
   }
 }
-module.exports = { summary, managedSquad, matchSquad, shortlist, importLists }
+module.exports = { humanManager, summary, managedSquad, matchSquad, shortlist, importLists }

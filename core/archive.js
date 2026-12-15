@@ -5,9 +5,13 @@ const magic = Buffer.from('0201666d662e080000', 'hex')
 function check(condition, message = '存档目录损坏或格式暂不支持') {
   if (!condition) throw new Error(message)
 }
-function unpack(data, limit) {
+function unpack(data, limit, exactSize = false) {
   try {
-    return z.zstdDecompressSync(data, { maxOutputLength: limit })
+    // A single output chunk avoids concatenating a second copy of the DB.
+    // Never preallocate a large buffer on the strength of a tiny frame.
+    const direct = exactSize && limit >= 1024 * 1024 && limit <= 512 * 1024 * 1024 && limit <= data.length * 8
+    const chunkSize = direct ? limit + 1 : limit >= 8 * 1024 * 1024 ? 1024 * 1024 : 16384
+    return z.zstdDecompressSync(data, { maxOutputLength: limit, chunkSize })
   } catch {
     throw new Error('无法解压存档，请确认游戏已经完成保存。')
   }
@@ -68,7 +72,7 @@ function index(data) {
 function open(data) {
   const meta = index(data),
     { db } = meta
-  const bytes = unpack(data.subarray(db.start, db.start + db.length), db.size)
+  const bytes = unpack(data.subarray(db.start, db.start + db.length), db.size, true)
   check(bytes.length === db.size && bytes.toString('ascii', 2, 6) === 'tad.')
   return { ...meta, bytes }
 }

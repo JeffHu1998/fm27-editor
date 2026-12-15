@@ -7,9 +7,10 @@ const { open, saveCopy, check } = require('./archive')
 const { compile } = require('./ratings')
 const { parse } = require('./reader')
 const { Roster } = require('./roster')
-const { managedSquad, importLists } = require('./collections')
+const { humanManager, managedSquad, importLists } = require('./collections')
 const { savedCandidates } = require('./candidates')
 const { englishNames, findDatabase } = require('./game-db')
+const { startNames } = require('./name-worker')
 const { applyEnglish } = require('./player-names')
 let roster, data
 const handlers = {
@@ -19,19 +20,24 @@ const handlers = {
     const start = performance.now()
     const stat = fs.statSync(file)
     check(stat.isFile() && stat.size > 44 && stat.size < 0x80000000, '文件为空、过大或不是有效存档。')
-    const raw = fs.readFileSync(file)
-    const { bytes, build, entries } = open(raw)
-    const { players, firstTeams, clubs, date, stats } = parse(bytes, scoring)
     const database = input.database || (input.gamePathFile && findDatabase(input.gamePathFile))
-    let originals
-    if (database) {
-      try { originals = await englishNames(database, players) }
-      catch { /* An incompatible installation must not block the save. */ }
+    const names = startNames(database)
+    let raw, archive, parsed, originals
+    try {
+      raw = fs.readFileSync(file)
+      archive = open(raw)
+      parsed = parse(archive.bytes, scoring, humanManager(raw, archive.entries))
+      const lookup = names?.lookup(parsed.players)
+      roster = new Roster(parsed.players, archive.bytes, scoring)
+      originals = await lookup
+    } finally {
+      names?.close()
     }
+    const { build, entries } = archive
+    const { players, firstTeams, clubs, managedClub, date, stats } = parsed
     applyEnglish(players, originals || new Map())
-    const team = managedSquad(raw, entries, players, firstTeams, database, clubs)
-    if (team) for (const p of team.first) p.loanedOut = p.onLoan && p.clubUid !== team.clubUid
-    roster = new Roster(players, bytes, scoring)
+    const team = managedSquad(raw, entries, players, firstTeams, database, clubs, managedClub)
+    if (team) for (const p of team.club) p.loanedOut = p.onLoan && p.clubUid !== team.clubUid
     const candidates = savedCandidates(raw, entries, roster.byId)
     for (const group of candidates) roster.setPool(group.info.pool, group.members)
     if (team) {
@@ -49,6 +55,7 @@ const handlers = {
       candidates: candidates.map((group) => group.info),
       team: team && {
         name: team.name,
+        location: team.location,
         source: team.source,
         missing: team.missing,
         loanedOut: team.first.filter(p => p.loanedOut).length,
@@ -73,7 +80,11 @@ const handlers = {
     return info
   },
   rescore: (settings) => roster.rescore(settings),
-  query: (q) => roster.query(q),
+  query(q) {
+    const result = roster.query(q)
+    roster.warmSearch()
+    return result
+  },
   detail: (id) => roster.detail(id),
   preview: (q) => roster.preview(q),
   edit: (q) => roster.edit(q),

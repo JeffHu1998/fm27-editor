@@ -72,7 +72,7 @@ function namePool(data) {
 // FM27 2700: three name references (with optional inline definitions), full
 // name, birthday, variable data, then the repeated UID at the record boundary.
 const marker = Buffer.from('01006c0701006c07ffffffffffffffff01006c07', 'hex')
-function record(b, start, end, tables, wanted, found) {
+function record(b, start, end, tables, index, view) {
   let i = start + 29
   if (i + 40 > end) return
   const ids = []
@@ -91,22 +91,28 @@ function record(b, start, end, tables, wanted, found) {
   if (i + 4 > end) return
   const d = i + 4 + b.readUInt32LE(i)
   if (d > i + 516 || d + 40 > end || b[d + 13] !== 2) return
-  const idsForDate = wanted.get(b.readUInt32LE(d))
-  if (!idsForDate) return
-  for (let j = d + 32; j + 8 <= Math.min(end, d + 16384); j++) {
-    if (b[j - 5] || b[j - 6] || b[j - 1] || b[j - 2] > 12 || b[j] !== b[j + 4] ||
-        b[j + 1] !== b[j + 5] || b[j + 2] !== b[j + 6] || b[j + 3] !== b[j + 7]) continue
-    const uid = b.readUInt32LE(j)
-    if (!idsForDate.has(uid)) continue
-    const [first, last, common] = ids.map((id, k) => tables[k].get(id))
-    const simple = first != null && last != null && [first, last].filter(Boolean).join(' ')
-    const name = common || simple || b.toString('utf8', i + 4, d)
-    if (name && !/[\p{Cc}�]/u.test(name)) found.set(uid, name)
-    return
+  // Keep only candidate UIDs and name references. The save supplies the exact
+  // (birthday, UID) pairs later, so the two databases can be read concurrently.
+  const limit = Math.min(end, d + 16384) - 8
+  const row = index.length
+  index.reserve(5 + limit - d)
+  const data = index.data
+  let next = row + 5
+  for (let j = d + 32; j <= limit; j++) {
+    const uid = view.getUint32(j, true)
+    if (!uid || uid === 0xffffffff || uid !== view.getUint32(j + 4, true) ||
+        b[j - 5] || b[j - 6] || b[j - 1] || b[j - 2] > 12) continue
+    data[next++] = uid
   }
+  if (next === row + 5) return
+  data[row] = next
+  data[row + 1] = b.readUInt32LE(d)
+  for (let k = 0; k < 3; k++) data[row + 2 + k] = ids[k]
+  if (d > i + 4) index.full.set(row, b.toString('utf8', i + 4, d))
+  index.length = next
 }
-async function englishNames(dir, players) {
-  const wanted = new Map(), found = new Map()
+function wantedNames(players) {
+  const wanted = new Map()
   for (const p of players) {
     if (!/\p{Script=Han}/u.test(p.name)) continue
     const year = Number(p.birth.slice(0, 4))
@@ -114,7 +120,19 @@ async function englishNames(dir, players) {
     if (!wanted.has(dob)) wanted.set(dob, new Set())
     wanted.get(dob).add(p.uid)
   }
-  if (!wanted.size) return found
+  return wanted
+}
+async function indexNames(dir) {
+  const index = {
+    data: new Uint32Array(1 << 20), length: 0, full: new Map(),
+    reserve(n) {
+      if (this.length + n <= this.data.length) return
+      check(this.data.length < 1 << 24)
+      const larger = new Uint32Array(this.data.length * 2)
+      larger.set(this.data)
+      this.data = larger
+    },
+  }
   const table = readTable(dir, 'client')
   const pools = [0, 1, 2].map(k => namePool(table('name_table_extra_' + k)))
   // Avoid holding another ~430 MiB alongside the open save. Keep the incomplete
@@ -130,22 +148,43 @@ async function englishNames(dir, players) {
       size += chunk.length
       check(size <= 768 * 1024 * 1024)
       const b = Buffer.concat([carry, chunk])
+      const view = new DataView(b.buffer, b.byteOffset, b.length)
       let i = b.indexOf(marker)
       while (i >= 0) {
         const next = b.indexOf(marker, i + marker.length)
         if (next < 0) break
-        record(b, i, next, pools, wanted, found)
+        record(b, i, next, pools, index, view)
         i = next
       }
       carry = b.subarray(i < 0 ? -marker.length : i)
       check(carry.length <= 1024 * 1024)
     }
     if (carry.subarray(0, marker.length).equals(marker))
-      record(carry, 0, carry.length, pools, wanted, found)
+      record(carry, 0, carry.length, pools, index, new DataView(carry.buffer, carry.byteOffset, carry.length))
   } finally {
     input.destroy()
     stream.destroy()
   }
-  return found
+  return function resolve(wanted) {
+    const found = new Map(), data = index.data
+    for (let row = 0; row < index.length; row = data[row]) {
+      const ids = wanted.get(data[row + 1])
+      if (!ids) continue
+      for (let j = row + 5; j < data[row]; j++) {
+        const uid = data[j]
+        if (!ids.has(uid)) continue
+        const [first, last, common] = pools.map((table, k) => table.get(data[row + 2 + k]))
+        const simple = first != null && last != null && [first, last].filter(Boolean).join(' ')
+        const name = common || simple || index.full.get(row)
+        if (name && !/[\p{Cc}�]/u.test(name)) found.set(uid, name)
+        break
+      }
+    }
+    return found
+  }
 }
-module.exports = { findDatabase, databaseAt, readTable, englishNames }
+async function englishNames(dir, players) {
+  const wanted = wantedNames(players)
+  return wanted.size ? (await indexNames(dir))(wanted) : new Map()
+}
+module.exports = { findDatabase, databaseAt, readTable, englishNames, indexNames, wantedNames }

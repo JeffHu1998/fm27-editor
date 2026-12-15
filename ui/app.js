@@ -85,11 +85,13 @@ function renderPools() {
   club.hidden = !team
   squad.textContent = team ? '我的阵容 · ' + team.name + ' ' + team.matched : '我的阵容'
   squad.title = team
-    ? team.manager + ' 执教的 ' + team.name + (team.source === 'ids' ? ' 一线队成员 ID' : ' 存档摘要姓名') +
+    ? (team.manager || '玩家') + ' 执教的 ' + team.name +
+      (team.location === 'manager' ? ' · 经理 ID 定位' : ' · 存档摘要定位') +
+      (team.source === 'ids' ? ' · 一线队成员 ID' : ' · 存档摘要姓名') +
       '，已匹配 ' + team.matched + ' / ' + team.total + (team.loanedOut ? '，含外租 ' + team.loanedOut + ' 人' : '')
-    : '存档摘要中没有可识别的执教阵容'
+    : '未识别到玩家执教的俱乐部'
   club.textContent = team ? '全梯队 ' + team.clubCount : '全梯队'
-  club.title = '各梯队及租入球员，包含一线队名册中的外租球员'
+  club.title = '各梯队及租入球员，包含已识别名册中的外租球员'
   const saved = $('candidates')
   const active = candidates.find((group) => group.pool === query.pool)
   const groupCount = candidates.filter((group) => !group.combined).length
@@ -196,7 +198,7 @@ function chips() {
   if (warn) {
     const details = document.createElement('button')
     const label = team.source === 'summary' ? '摘要匹配' : '一线队匹配'
-    details.textContent = label + ' ' + team.matched + ' / ' + team.total + ' · 查看详情'
+    details.textContent = (team.total ? label + ' ' + team.matched + ' / ' + team.total : '缺少一线队名单') + ' · 查看详情'
     details.onclick = () => notice([
       team.source === 'summary' ? '未识别到一线队成员表。存档摘要可能只含部分球员。' : '部分成员没有可读取的完整球员档案。',
       team.missing.length ? '未匹配名单\n' + team.missing.join('、') : '',
