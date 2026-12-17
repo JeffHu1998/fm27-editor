@@ -26,24 +26,43 @@ SCAN(pool)(int i, int end) {
     }
     return end;
 }
-SCAN(club)(int i, int end) {
-    for (; i < end; ++i)
-        if (word(i+17) == UINT32_MAX && !b[i+12] && word(i+4) == word(i+8)
-            && word(i+13) <= 500 && word(i+13) == word(i+25) && word(i+4)) break;
+static inline int trailer(int i) {
+    return word(i) < 1000000 && word(i+4) && word(i+4) != UINT32_MAX && word(i+4) == word(i+8);
+}
+static inline int next_record(int i, int end, int team) {
+    // Check 16 possible starts at once, then verify the full repeated UID.
+    // The scalar tail keeps vector loads within the input boundary.
+    for (; i + 16 <= end; i += 16) {
+        v128_t tag = load(i+12);
+        unsigned mask = team ? zeros((tag ^ wasm_i8x16_splat(10)) & wasm_i8x16_splat(-2))
+                             : zeros(tag) | zeros(tag ^ wasm_i8x16_splat(12));
+        if (!mask) continue;
+        mask &= zeros(load(i+3) | (load(i+4) ^ load(i+8)) | (load(i+7) ^ load(i+11)));
+        while (mask) {
+            int j = i + __builtin_ctz(mask);
+            if (trailer(j)) return j;
+            mask &= mask-1;
+        }
+    }
+    for (; i < end; ++i) {
+        int tag = b[i+12];
+        if ((team ? tag == 10 || tag == 11 : !tag || tag == 12) && trailer(i)) break;
+    }
     return i;
 }
-SCAN(team)(int i, int end) {
-    for (; i < end; ++i) {
-        if (b[i+13]) { i += 9; continue; }
-        if (b[i-4] <= 1 && !word(i+4) && !word(i+8) && !b[i+12]
-            && word(i+18) == word(i+22)) break;
-    }
+SCAN(club)(int i, int end) { return next_record(i, end, 0); }
+SCAN(team)(int i, int end) { return next_record(i, end, 1); }
+SCAN(header)(int i, int end, int tag) {
+    for (; i < end; ++i)
+        if (b[i-10] == 1 && b[i] == tag && !b[i-1] && !word(i-14)
+            && word(i-9) == word(i-18)) break;
     return i;
 }
 SCAN(player)(int i, int end) {
     for (; i < end; ++i)
         if (b[i-39] && b[i-39] <= 200 && b[i-37] && b[i-37] <= 200 &&
-            !(word(i-61) & 0xffffff) && word(i-54) && word(i-54) == word(i-50)) break;
+            !(word(i-61) & 0xffffff) && word(i-54) &&
+            (word(i-54) == word(i-50) || b[i-46] == 2)) break;
     return i;
 }
 SCAN(person)(int i, int end, uint32_t id) {

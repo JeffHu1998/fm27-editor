@@ -16,7 +16,7 @@ function verify(file, roundtrip) {
   const start = performance.now()
   const raw = fs.readFileSync(path.join(dir, file))
   const { bytes, entries } = open(raw)
-  const { players, stats, date, firstTeams, clubs, managedClub } = parse(bytes, undefined, humanManager(raw, entries))
+  const { players, stats, date, firstTeams, clubs, managedClub, members } = parse(bytes, undefined, humanManager(raw, entries))
   const roster = new Roster(players, bytes)
   const groups = savedCandidates(raw, entries, roster.byId)
   for (const { info, members } of groups) {
@@ -41,6 +41,12 @@ function verify(file, roundtrip) {
       assert.deepEqual(squad.missing, [...firstTeams.get(squad.clubUid)].filter(id => !roster.byId.has(id)).map(id => 'EID ' + id))
     }
     assert.ok(squad.first.every((p) => squad.club.includes(p)))
+    if (managedClub?.roster) {
+      const absent = [...managedClub.roster].filter(id => !roster.byId.has(id))
+      assert.deepEqual(squad.clubMissing, absent.map(id => 'EID ' + id))
+      const included = new Set(squad.club.map(p => p.eid))
+      for (const eid of managedClub.roster) if (roster.byId.has(eid)) assert.ok(included.has(eid))
+    }
     roster.setPool('squad', squad.first)
     assert.equal(roster.query({ pool: 'squad' }).count, squad.first.length)
     roster.setPool('club', squad.club)
@@ -55,6 +61,8 @@ function verify(file, roundtrip) {
   }
   const week = Date.parse(date)
   for (const p of players) {
+    const current = bytes.readUInt32LE(p.p - 23)
+    if (members && current !== 0xffffffff) assert.ok(members.get(current)?.has(p.eid))
     if (p.asking != null) {
       assert.ok(p.listed && p.owner && p.offerDate >= p.listedSince)
       assert.ok(Date.parse(p.offerDate) <= week + 6 * 86400000)
@@ -132,7 +140,8 @@ function verify(file, roundtrip) {
     console.log('GK', keepers.length)
   }
   if (!roundtrip) return
-  const player = players.find(p => p.value != null && p.best !== 0) || players[0]
+  const extended = squad?.club.find(p => bytes.readUInt32LE(p.p - 54) !== bytes.readUInt32LE(p.p - 50))
+  const player = extended || players.find(p => p.value != null && p.best !== 0) || players[0]
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fm27-check-'))
   const target = path.join(temp, 'roundtrip.fm')
   try {
@@ -172,7 +181,7 @@ function verify(file, roundtrip) {
     assert.equal(after.attrs[38], values.a38)
     assert.equal(after.attrs[57], values.a57)
     assert.equal(after.score, roster.detail(player.eid).score)
-    for (const key of ['expiry', 'release', 'asking', 'status', 'wage', 'storedAsk'])
+    for (const key of ['uid', 'name', 'clubUid', 'owner', 'expiry', 'release', 'asking', 'status', 'wage', 'storedAsk'])
       assert.equal(after[key], player[key])
     assert.ok(fs.readFileSync(path.join(dir, file)).equals(raw))
     console.log('Round trip OK.', entries.length, 'members')

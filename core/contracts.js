@@ -91,7 +91,7 @@ function offer(b, start, end, owner, since, today) {
       b[i - 3] ||
       b[i - 4] ||
       b[i - 5] ||
-      u(b, i + 4) !== owner.id + 1
+      u(b, i + 4) !== owner.id
     )
       continue
     const amount = u(b, i)

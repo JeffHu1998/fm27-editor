@@ -91,7 +91,11 @@ function renderPools() {
       '，已匹配 ' + team.matched + ' / ' + team.total + (team.loanedOut ? '，含外租 ' + team.loanedOut + ' 人' : '')
     : '未识别到玩家执教的俱乐部'
   club.textContent = team ? '全梯队 ' + team.clubCount : '全梯队'
-  club.title = '各梯队及租入球员，包含已识别名册中的外租球员'
+  club.title = team
+    ? (team.verified ? '已核对俱乐部与球队的双向引用' : '兼容读取，梯队名单可能不完整') +
+      '，包含名册中的外租球员' +
+      (team.clubMissing.length ? '，另有 ' + team.clubMissing.length + ' 人缺少完整档案' : '')
+    : ''
   const saved = $('candidates')
   const active = candidates.find((group) => group.pool === query.pool)
   const groupCount = candidates.filter((group) => !group.combined).length
@@ -186,7 +190,9 @@ function chips() {
   )
   const team = query.pool === 'squad' && meta.team
   const warn = team && (team.source === 'summary' || team.missing.length)
-  $('chips').hidden = !items.length && !warn
+  const club = query.pool === 'club' && meta.team
+  const incomplete = club && club.clubMissing.length
+  $('chips').hidden = !items.length && !warn && !incomplete
   $('chips').innerHTML = items.map(([x]) => '<button>' + esc(x) + '　×</button>').join('')
   ;[...$('chips').children].forEach(
     (el, i) =>
@@ -195,6 +201,14 @@ function chips() {
         refresh()
       }),
   )
+  if (incomplete) {
+    const details = document.createElement('button')
+    details.textContent = '另有 ' + incomplete + ' 人缺少完整档案 · 查看详情'
+    details.onclick = () => notice(
+      '名册中有以下成员，但未读取到完整球员资料，未计入可编辑名单。\n\n' +
+      club.clubMissing.join('、'), '全梯队名单')
+    $('chips').prepend(details)
+  }
   if (warn) {
     const details = document.createElement('button')
     const label = team.source === 'summary' ? '摘要匹配' : '一线队匹配'

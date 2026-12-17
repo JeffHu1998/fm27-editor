@@ -4,6 +4,7 @@ const { nations } = require('./schema')
 const { rate } = require('./ratings')
 const { readContract } = require('./contracts')
 const { scanner } = require('./scan')
+const { relations } = require('./relations')
 const u = (b, i) => b[i] + b[i + 1] * 256 + b[i + 2] * 65536 + b[i + 3] * 16777216
 const w = (b, i) => b[i] + b[i + 1] * 256
 function range(b, i, n, high) {
@@ -50,83 +51,118 @@ function pools(b, scan) {
   }
   throw Error('未找到完整的 FM27 姓名表')
 }
-function clubIndex(b, end, managerId, scan) {
-  const appointments = new Map()
-  const view = new DataView(b.buffer, b.byteOffset, b.length)
-  const clubs = new Map(),
-    teams = new Map(),
-    squads = new Map(),
-    firstTeams = new Map()
-  for (let i = 0; i < end - 50; i++) {
-    if (scan) {
-      i = scan.club(i, end - 50)
-      if (i >= end - 50) break
-    }
-    if (
-      view.getUint32(i + 17, true) !== 0xffffffff ||
-      b[i + 12] ||
-      u(b, i + 4) !== u(b, i + 8) ||
-      u(b, i + 13) > 500 ||
-      u(b, i + 13) !== u(b, i + 25) ||
-      !u(b, i + 4)
-    )
-      continue
-    const len = u(b, i + 39),
-      p = i + 43 + len
-    if (!len || len > 300 || !u(b, p) || u(b, p) > 200) continue
-    const name = b.toString('utf8', p + 4, p + 4 + u(b, p)),
-      full = b.toString('utf8', i + 43, p)
-    if (/[\x00-\x1f�]/.test(name + full)) continue
-    clubs.set(u(b, i), { id: u(b, i), uid: u(b, i + 4), name, full })
+const NONE = 0xffffffff
+function trailer(b, i) {
+  const uid = u(b, i + 4)
+  return uid && uid !== NONE && uid === u(b, i + 8) && u(b, i) < 1000000
+}
+function clubHeader(b, i) {
+  if (b[i + 12] !== 0) return false
+  for (let k = i + 13; k <= i + 25; k += 4) {
+    const country = u(b, k)
+    if (country > 500 && country !== NONE) return false
   }
-  for (let i = 4; i < end - 60; i++) {
+  return true
+}
+function clubLabel(b, i, end) {
+  if (i + 47 > end) return null
+  const len = u(b, i + 39), p = i + 43 + len
+  if (!len || len > 300 || p + 4 > end) return null
+  const short = u(b, p)
+  if (!short || short > 200 || p + 4 + short > end) return null
+  const name = b.toString('utf8', p + 4, p + 4 + short),
+    full = b.toString('utf8', i + 43, p)
+  return /[\x00-\x1f�]/.test(name + full) ? null : { name, full, end: p + 4 + short }
+}
+// Both tables store [internal ID, UID, UID] at the END of each record.
+// Only close a pending name at its own trailer. Country references can
+// differ for clubs competing abroad. Tag 12 starts an unnamed record.
+function readClubs(b, end, scan) {
+  const clubs = new Map()
+  let pending = null
+  for (let i = 0; i + 12 <= end; i++) {
+    if (scan && i < end - 12) i = scan.club(i, end - 12)
+    if (i + 12 < end && b[i + 12] !== 0 && b[i + 12] !== 12) continue
+    if (!trailer(b, i)) continue
+    const header = i + 29 <= end && clubHeader(b, i)
+    if (!header && i + 12 !== end && b[i + 12] !== 12) continue
+    const id = u(b, i), uid = u(b, i + 4)
+    const label = header && clubLabel(b, i, end)
+    if (id === 0 && label) {
+      // The first body follows the table count instead of another trailer.
+      for (let k = i - 47; k >= Math.max(0, i - 65536); k--) {
+        if (b[k + 11] || !u(b, k + 7) || u(b, k + 7) > 1000000 || !clubHeader(b, k)) continue
+        const first = clubLabel(b, k, i)
+        if (first) {
+          clubs.set(0, { id, uid, name: first.name, full: first.full })
+          break
+        }
+      }
+    }
+    if (pending && pending.id === id && pending.end <= i) {
+      clubs.set(id, { id, uid, name: pending.name, full: pending.full })
+      pending = null
+    }
+    if (label) pending = { id: id + 1, ...label }
+  }
+  return clubs
+}
+
+// q precedes the counted member vector. Two length-prefixed, terminated
+// names between the club reference and the trailer can both be nonempty.
+function teamRecord(b, q, end, expected) {
+  if (q + 56 > end) return null
+  const count = w(b, q + 4), link = q + 30 + 4 * count
+  if (count > 500 || link + 26 > end || b[link - 5] || b[link - 4] > 1) return null
+  const second = link + 9 + u(b, link + 4)
+  if (second + 17 > end || b[second - 1]) return null
+  const j = second + 5 + u(b, second)
+  if (j + 12 > end || b[j - 1] || u(b, j) !== expected || !trailer(b, j)) return null
+  return { count, link, uid: u(b, j + 4), named: j !== link + 14 }
+}
+function clubIndex(b, end, managerId, scan) {
+  const appointments = new Map(), clubs = readClubs(b, end, scan),
+    teams = new Map(), squads = new Map(), firstTeams = new Map()
+  const limit = end - (42 + 56) + 1
+  for (let i = 0; i < limit; i++) {
     if (scan) {
-      i = scan.team(i, end - 60)
-      if (i >= end - 60) break
+      i = scan.team(i, limit)
+      if (i >= limit) break
     }
-    // A nonzero byte at +13 excludes ten possible starts of the zero run.
-    if (b[i + 13]) { i += 9; continue }
-    if (b[i - 4] > 1 || view.getUint32(i + 4, true) || view.getUint32(i + 8, true) || b[i + 12]) continue
-    const type = b[i - 3],
-      team = u(b, i + 14) + 1,
-      club = clubs.get(u(b, i))
-    if (
-      !club ||
-      u(b, i + 18) !== u(b, i + 22) ||
-      (![18, 19, 21].includes(type) && club.uid !== u(b, i + 18))
-    )
-      continue
+    const tag = b[i + 12]
+    if ((tag !== 10 && tag !== 11) || !trailer(b, i)) continue
+    const team = u(b, i) + 1
+    const q = i + (tag === 10 ? 42 : 96)
+    const record = teamRecord(b, q, end, team)
+    if (!record) continue
+    const { count, link, uid, named } = record
+    const type = b[link - 3], club = clubs.get(u(b, link))
+    if (!club || (!named && uid !== club.uid)) continue
     teams.set(team, club)
-    // FM27: the senior team's manager EID is 33 bytes after the team ID.
-    // Only trust a unique club, never a youth coach or an arbitrary ID hit.
-    if (managerId && type === 100 && u(b, i + 39) === 0xffffffff && u(b, i + 47) === managerId)
+    const senior = type === 100 && uid === club.uid
+    if (managerId && senior && u(b, q - 17) === NONE && u(b, q - 9) === managerId)
       appointments.set(club.uid, club)
-    for (let j = i + 26; j < i + 140; j++) {
-      if (b[j] !== 255 || u(b, j) !== 4294967295) continue
-      const n = w(b, j + 4)
-      if (n < 1 || n > 140) continue
-      const ids = new Set()
-      for (let k = 0; k < n; k++) {
-        const id = u(b, j + 6 + 4 * k)
-        if (!id || id > 3000000) break
-        ids.add(id)
-      }
-      const a = u(b, j + 6 + 4 * n),
-        v = u(b, j + 10 + 4 * n)
-      if (ids.size !== n || (!ids.has(a) && a !== 4294967295) || (!ids.has(v) && v !== 4294967295))
-        continue
-      // Keep the official senior squad separate from the current-club index.
-      // A loaned player can belong to both the owner's and borrower's squads.
-      if (type === 100 && club.uid === u(b, i + 18)) {
-        firstTeams.set(club.uid, firstTeams.has(club.uid) ? null : ids)
-      } else if ([18, 19, 21].includes(type)) {
-        // A player on a second team can have a different current club (loan).
-        club.youth ??= new Set()
-        for (const id of ids) club.youth.add(id)
-      }
-      for (const id of ids) if (type === 100 || !squads.has(id)) squads.set(id, club)
-      break
+    if (!count) continue
+    const ids = new Set()
+    for (let k = 0; k < count; k++) {
+      const id = u(b, q + 6 + 4 * k)
+      if (!id || id > 3000000) break
+      ids.add(id)
     }
+    const a = u(b, link - 24), v = u(b, link - 20)
+    if (ids.size !== count || (!ids.has(a) && a !== NONE) || (!ids.has(v) && v !== NONE))
+      continue
+    if (senior) {
+      firstTeams.set(club.uid, firstTeams.has(club.uid) ? null : ids)
+    } else if (type >= 16 && type <= 25) {
+      club.youth ??= new Set()
+      for (const id of ids) club.youth.add(id)
+    }
+    // An all-star selection can share the player with a regular senior team.
+    // Keep both official lists, but don't overwrite a club with a selection
+    // that has neither competition reference. Explicit loans still take priority.
+    const regular = senior && (tag !== 10 || u(b, i + 17) !== NONE || u(b, i + 21) !== NONE)
+    for (const id of ids) if (regular || !squads.has(id)) squads.set(id, club)
   }
   const managedClub = appointments.size === 1 ? appointments.values().next().value : null
   return { teams, squads, clubs, firstTeams, managedClub }
@@ -189,7 +225,8 @@ function parse(b, scoring = rate, managerId) {
   const today = Date.UTC(year, 0, day) / 86400000
   const scan = scanner(b)
   const { begin, end, tables } = pools(b, scan)
-  const { teams, squads, clubs, firstTeams, managedClub } = clubIndex(b, begin, managerId, scan)
+  const index = relations(b, begin, managerId, scan) || clubIndex(b, begin, managerId, scan)
+  const { teams, members, squads, clubs, firstTeams, managedClub } = index
   const players = [],
     known = new Set()
   let blocks = 0
@@ -206,13 +243,19 @@ function parse(b, scoring = rate, managerId) {
       !b[p - 37] ||
       b[p - 37] > 200 ||
       !u(b, p - 54) ||
-      u(b, p - 54) !== u(b, p - 50) ||
+      (u(b, p - 54) !== u(b, p - 50) && b[p - 46] !== 2) ||
       !range(b, p - 15, 15, 20) ||
       !range(b, p, 54, 100)
     )
       continue
     const eid = u(b, p - 58) + 1
     if (eid < 2 || eid > 4000000) continue
+    const current = u(b, p - 23)
+    const direct = members?.get(current)?.has(eid) ? teams.get(current) : null
+    // Some generated players have different identifiers. Require the
+    // player's own team to confirm its EID before accepting this layout.
+    const extended = b[p - 46] === 2 && direct
+    if (!extended && u(b, p - 54) !== u(b, p - 50)) continue
     blocks++
     let q = p + 90
     const limit = Math.min(p + 200000, b.length - 16)
@@ -228,7 +271,8 @@ function parse(b, scoring = rate, managerId) {
         !b[q - 3] &&
         u(b, q + 4) > 0 &&
         u(b, q + 4) !== 4294967295 &&
-        u(b, q + 4) === u(b, q + 8)
+        (u(b, q + 4) === u(b, q + 8) ||
+          (extended && u(b, q + 4) === u(b, p - 54) + 1 && u(b, q + 8) !== 0))
       )
         break
       q++
@@ -239,7 +283,7 @@ function parse(b, scoring = rate, managerId) {
     const { name, full, simple, nation, birth, hidden } = person
     const contract = readContract(b, eid, person.i, p, teams, today)
     const loanClub = teams.get(contract.loanTeam)
-    const club = loanClub || squads.get(eid) || teams.get(contract.team)
+    const club = direct || loanClub || squads.get(eid) || teams.get(contract.team)
     const attrs = new Uint8Array(62)
     for (let k = 0; k < 54; k++) attrs[k] = Math.max(1, Math.round(b[p + k] / 5))
     if (hidden) attrs.set(b.subarray(hidden, hidden + 8), 54)
@@ -304,6 +348,7 @@ function parse(b, scoring = rate, managerId) {
     p = q + 11
   }
   check(players.length > 0, '没有识别到完整球员记录')
-  return { players, firstTeams, clubs, managedClub, date, stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size } }
+  return { players, firstTeams, clubs, managedClub, members, date,
+    stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size, verified: !!members } }
 }
 module.exports = { parse, clubIndex }

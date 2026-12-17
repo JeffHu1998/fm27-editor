@@ -39,7 +39,7 @@ function summaryFixture(club = 'Club', uid = 10) {
     Buffer.from([1]),
     str('Manager'),
     str(club),
-    num(uid + 1),
+    num(uid),
     Buffer.alloc(538),
     num(2),
     str('Player One'),
@@ -66,25 +66,42 @@ test('single human EID requires a complete, supported record and a real manager'
   assert.equal(humanManager(Buffer.alloc(0), []), null)
 })
 
-test('manager EID outranks conflicting summary even when a youth job shares the EID', () => {
-  const b = Buffer.alloc(1200, 0xff)
-  function fixture(offset, id, uid, type) {
-    const record = Buffer.concat([num(id), num(uid), num(uid), Buffer.from([0]), num(1),
-      num(0xffffffff), num(1), num(1), Buffer.alloc(10), str('Full ' + id), str('Club ' + id)])
-    record.copy(b, offset)
-    const t = offset + 150
-    b[t - 4] = 0
-    b[t - 3] = type
-    Buffer.concat([num(id), Buffer.alloc(10), num(id), num(uid), num(uid)]).copy(b, t)
-    num(123).copy(b, t + 47)
-    Buffer.concat([num(0xffffffff), Buffer.from([1, 0]), num(id + 100), Buffer.alloc(8, 255)]).copy(b, t + 56)
+test('club and squad belong to their own trailing IDs after a named youth team', () => {
+  const trailer = (id, uid) => Buffer.concat([num(id), num(uid), num(uid)])
+  const club = (id, uid) => Buffer.concat([
+    Buffer.from([0]), num(1), num(0xffffffff), num(1), num(2), Buffer.alloc(10),
+    str('Full ' + id), str('Club ' + id), Buffer.alloc(80), trailer(id, uid),
+  ])
+  function team(id, uid, parent, type, member, name = '', national = false, competition = 7) {
+    const header = Buffer.alloc(30, 255)
+    header[0] = 10
+    num(competition).copy(header, 5)
+    num(123).copy(header, 21)
+    return Buffer.concat([
+      header, num(456), Buffer.from([1, 0]), num(member), Buffer.alloc(8, 255),
+      Buffer.alloc(11), Buffer.from([+national, 0, type, 0, 0]), num(parent),
+      str(name), Buffer.alloc(1), str(name), Buffer.alloc(1), trailer(id, uid),
+    ])
   }
-  fixture(50, 1, 10, 100)
-  fixture(500, 2, 20, 18)
+  const data = (second) => Buffer.concat([
+    Buffer.alloc(7), num(3), Buffer.alloc(1), club(0, 9), club(1, 10), club(2, 20),
+    Buffer.from([12]), Buffer.alloc(50, 255),
+    trailer(50, 90), team(51, 91, 2, 19, 102, 'Club 2 U19'),
+    team(52, 10, 1, 100, 101), team(53, 20, 2, 100, 103, '', !second),
+    Buffer.alloc(80, 255),
+  ])
+  const b = data(false)
   const players = [{ eid: 101, clubUid: 10 }, { eid: 102, clubUid: 20 }]
   const { raw, entries } = summaryFixture('Club 2', 20)
   for (const scan of [null, scanner(b)]) {
-    const { firstTeams, clubs, managedClub } = clubIndex(b, b.length, 123, scan)
+    const { firstTeams, clubs, teams, managedClub } = clubIndex(b, b.length, 123, scan)
+    assert.equal(clubs.get(0)?.name, 'Club 0')
+    assert.equal(clubs.get(1)?.uid, 10)
+    assert.equal(clubs.get(2)?.uid, 20)
+    assert.equal(teams.get(52), clubs.get(1))
+    assert.equal(teams.get(51), clubs.get(2))
+    assert.equal(teams.has(53), false)
+    assert.deepEqual(clubs.get(2).youth, new Set([102]))
     assert.equal(managedClub.uid, 10)
     for (const input of [entries, []]) {
       const team = managedSquad(raw, input, players, firstTeams, null, clubs, managedClub)
@@ -95,8 +112,14 @@ test('manager EID outranks conflicting summary even when a youth job shares the 
     }
   }
   assert.equal(clubIndex(b, b.length, 456).managedClub, null)
-  fixture(500, 2, 20, 100)
-  assert.equal(clubIndex(b, b.length, 123).managedClub, null)
+  assert.equal(clubIndex(data(true), b.length, 123).managedClub, null)
+  const cut = b.length - 80 - team(53, 20, 2, 100, 103).length - 1
+  assert.equal(clubIndex(b, cut, 123).teams.has(52), false)
+  // A second, competition-less selection must not replace the player's regular team.
+  const extra = Buffer.concat([b.subarray(0, cut + 1), team(53, 20, 2, 100, 101, '', false, 0xffffffff)])
+  const index = clubIndex(extra, extra.length)
+  assert.equal(index.squads.get(101).uid, 10)
+  assert.deepEqual(index.firstTeams.get(20), new Set([101]))
 })
 
 test('all squads include explicit youth membership without promoting a player on loan', () => {
@@ -109,20 +132,20 @@ test('all squads include explicit youth membership without promoting a player on
 
 test('dual roles resolve the club before reading senior IDs, even if the national ID collides', () => {
   const clubs = new Map([
-    [1, { uid: 2000260657, name: '深圳青年人', full: '深圳青年人足球俱乐部' }],
+    [1, { uid: 2000260967, name: '深圳青年人', full: '深圳青年人足球俱乐部' }],
     [2, { uid: 55, name: '深圳青年' }],
   ])
   const players = [
-    { eid: 1, clubUid: 2000260657, name: 'Player One' },
-    { eid: 2, clubUid: 2000260657, name: 'Reserve' },
+    { eid: 1, clubUid: 2000260967, name: 'Player One' },
+    { eid: 2, clubUid: 2000260967, name: 'Reserve' },
     { eid: 3, clubUid: 55, name: 'Player One' },
     { eid: 4, clubUid: 99, name: 'Away' },
   ]
-  const teams = new Map([[2000260657, new Set([1, 4])], [55, new Set([3])]])
+  const teams = new Map([[2000260967, new Set([1, 4])], [55, new Set([3])]])
   for (const label of ['深圳青年人 / 中国', '中国／深圳青年人足球俱乐部']) {
     const { raw, entries } = summaryFixture(label, 55)
     const team = managedSquad(raw, entries, players, teams, null, clubs)
-    assert.equal(team.clubUid, 2000260657)
+    assert.equal(team.clubUid, 2000260967)
     assert.equal(team.name, '深圳青年人')
     assert.equal(team.source, 'ids')
     assert.deepEqual(team.first, [players[0], players[3]])

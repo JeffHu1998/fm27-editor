@@ -79,7 +79,7 @@ function summary(bytes, firstTeams, clubs, managedClub) {
   c.skip(1)
   const manager = c.str(),
     label = c.str(),
-    uid = c.int() - 1
+    uid = c.int()
   check(manager && label)
   const { club, clubUid } = managedClub
     ? { club: managedClub.name, clubUid: managedClub.uid }
@@ -131,8 +131,16 @@ function managedSquad(raw, entries, players, firstTeams, database, clubs, manage
   if (!info && !managedClub) return null
   info ??= { manager: '', club: managedClub.name, clubUid: managedClub.uid, names: [] }
   const location = managedClub ? 'manager' : 'summary'
-  const youth = managedClub?.youth
-  const club = info.clubUid === null ? [] : players.filter(p => p.clubUid === info.clubUid || youth?.has(p.eid))
+  let selected = managedClub
+  if (!selected && clubs && info.clubUid != null) {
+    const matches = [...clubs.values()].filter(c => c.uid === info.clubUid)
+    if (matches.length === 1) selected = matches[0]
+  }
+  const roster = selected?.roster || selected?.youth
+  const club = info.clubUid === null ? [] : players.filter(p => p.clubUid === info.clubUid || roster?.has(p.eid))
+  const clubMissing = new Set(selected?.roster)
+  for (const p of club) clubMissing.delete(p.eid)
+  const extra = { clubMissing: [...clubMissing].map(id => 'EID ' + id) }
   const ids = firstTeams?.get(info.clubUid)
   if (ids?.size) {
     const first = players.filter(p => ids.has(p.eid))
@@ -140,7 +148,7 @@ function managedSquad(raw, entries, players, firstTeams, database, clubs, manage
     const missing = [...ids].filter(id => !matched.has(id)).map(id => 'EID ' + id)
     return {
       manager: info.manager, name: info.club, clubUid: info.clubUid,
-      location, source: 'ids', total: ids.size, first, missing,
+      location, source: 'ids', total: ids.size, first, missing, ...extra,
       club: [...new Set([...club, ...first])],
     }
   }
@@ -160,7 +168,7 @@ function managedSquad(raw, entries, players, firstTeams, database, clubs, manage
       } catch { /* Unsupported language tables must not block the save. */ }
     }
   }
-  return { location, manager: info.manager, name: info.club, total: info.names.length, ...result, club, source: 'summary', clubUid: info.clubUid }
+  return { location, manager: info.manager, name: info.club, total: info.names.length, ...result, club, ...extra, source: 'summary', clubUid: info.clubUid }
 }
 
 function unpackList(data) {

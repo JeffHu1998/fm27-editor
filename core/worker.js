@@ -63,6 +63,8 @@ const handlers = {
         total: team.total,
         matched: team.first.length,
         clubCount: team.club.length,
+        clubMissing: team.clubMissing,
+        verified: stats.verified,
       },
       seconds: ((performance.now() - start) / 1000).toFixed(2),
     }

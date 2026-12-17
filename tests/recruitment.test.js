@@ -49,7 +49,7 @@ test('amount needs matching owner and time, ambiguous quotes rejected', () => {
   const put = (i, price, id, day) => {
     b[i - 1] = b[i - 2] = 1
     b.writeUInt32LE(price, i)
-    b.writeUInt32LE(id + 1, i + 4)
+    b.writeUInt32LE(id, i + 4)
     date(b, i + 8, day)
   }
   const result = () => offer(b, 0, b.length, owner, today - 2, today)
