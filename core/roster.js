@@ -37,6 +37,7 @@ function summary(p, changed) {
   return {
     name,
     english: p.english,
+    gender: p.gender,
     loanedOut: p.loanedOut,
     nation,
     age,
@@ -83,6 +84,7 @@ function predicate(
   {
     text = '',
     position = '',
+    gender = '',
     ranges = [],
     club = '',
     nation = '',
@@ -92,6 +94,7 @@ function predicate(
   },
   edits,
 ) {
+  check(['', 'female', 'male'].includes(gender), '性别筛选无效')
   const clubKey = club.toLowerCase()
   const words = fold(text.trim()).split(/\s+/).filter(Boolean)
   const filters = ranges.map(({ key, min, max }) => {
@@ -103,6 +106,7 @@ function predicate(
     }
   })
   return (p) => {
+    if (gender && p.gender !== gender) return false
     if (transfer) {
       if (
         transfer === 'listed'

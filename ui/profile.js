@@ -134,6 +134,7 @@ function tabContent(p) {
       球员全名: p.full,
       英文名: p.english || '未找到对应原名',
       '唯一 ID': p.uid,
+      性别: p.gender === 'female' ? '女' : p.gender === 'male' ? '男' : '—',
       出生日期: p.birth,
       年龄: p.age + ' 岁',
       '国籍 / 地区': p.nation,

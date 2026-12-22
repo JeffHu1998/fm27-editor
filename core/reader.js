@@ -215,6 +215,11 @@ function identity(b, view, start, end, tables, year, dates, scan) {
     }
   }
 }
+function personGender(bytes, closingEid) {
+  // FM27 stores gender in bit 4 of the person flags. Other bits vary independently.
+  return bytes[closingEid - 7] & 0x10 ? 'female' : 'male'
+}
+
 function parse(b, scoring = rate, managerId) {
   const view = new DataView(b.buffer, b.byteOffset, b.length)
   const dates = new Map()
@@ -298,6 +303,7 @@ function parse(b, scoring = rate, managerId) {
     players.push({
       name,
       firstName: person.firstName,
+      gender: personGender(b, q),
       lastName: person.lastName,
       simple,
       full,
@@ -351,4 +357,4 @@ function parse(b, scoring = rate, managerId) {
   return { players, firstTeams, clubs, managedClub, members, date,
     stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size, verified: !!members } }
 }
-module.exports = { parse, clubIndex }
+module.exports = { parse, clubIndex, personGender }

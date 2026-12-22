@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const { curves, rate, knots } = require('../core/ratings')
 const { names, groups } = require('../core/schema')
 const { Roster } = require('../core/roster')
+const { personGender } = require('../core/reader')
 const { ValueIndex } = require('../core/value-index')
 const { open } = require('../core/archive')
 
@@ -69,6 +70,7 @@ function sample() {
         nation: '中国',
         search: 'test ' + id + ' 甲 中国',
         age: 18 + id,
+        gender: id === 2 ? 'male' : 'female',
         value: id === 2 ? null : 100000 * id,
         score: rate(attrs).score,
       }
@@ -76,6 +78,29 @@ function sample() {
     Buffer.alloc(400),
   )
 }
+test('FM27 gender ignores unrelated person flags and adjacent bytes', () => {
+  const bytes = Buffer.alloc(24, 0xff)
+  for (const flags of [0, 2, 0x42, 0xef]) {
+    bytes[9] = flags
+    assert.equal(personGender(bytes, 16), 'male')
+    bytes[9] |= 0x10
+    assert.equal(personGender(bytes, 16), 'female')
+  }
+})
+test('gender combines with age, position and pools, and clears without stale results', () => {
+  const r = sample()
+  assert.equal(r.query({}).count, 3)
+  assert.equal(r.query({ gender: 'female' }).count, 2)
+  assert.equal(r.detail(1).gender, 'female')
+  const q = { gender: 'female', position: '1', ranges: [{ key: 'age', max: 19 }] }
+  assert.deepEqual(r.query(q).rows.map((p) => p.eid), [1])
+  r.setPool('shortlist', r.players.slice(1))
+  assert.equal(r.query({ ...q, pool: 'shortlist' }).count, 0)
+  assert.deepEqual(r.query({ pool: 'shortlist', gender: 'female' }).rows.map((p) => p.eid), [3])
+  assert.deepEqual(r.query({ gender: 'male' }).rows.map((p) => p.eid), [2])
+  assert.equal(r.query({ gender: '' }).count, 3)
+  assert.throws(() => r.query({ gender: 'invalid' }), /性别/)
+})
 test('inclusive combined ranges, missing values, sorting and edits', () => {
   const r = sample()
   const q = {

@@ -153,7 +153,7 @@ async function changePool(pool, pick = false) {
 }
 async function reset() {
   if ($('candidateList').options.length) $('candidateList').selectedIndex = 0
-  $('position').value = $('text').value = $('age').value = ''
+  $('position').value = $('gender').value = $('text').value = $('age').value = ''
   query = defaults()
   await refresh()
 }
@@ -167,7 +167,7 @@ function filters() {
   }))
   const age = Number($('age').value)
   if (age) ranges.push({ key: 'age', min: age < 0 ? -age : null, max: age > 0 ? age : null })
-  return { ...query, page, ranges, position: $('position').value, text: $('text').value }
+  return { ...query, page, ranges, position: $('position').value, gender: $('gender').value, text: $('text').value }
 }
 function chips() {
   const items = []
@@ -302,7 +302,9 @@ async function refresh(next = 0, keep = null) {
       ? group.total
         ? '候选名单中的球员未能匹配到完整档案'
         : '当前候选名单为空'
-      : '没有匹配的球员'
+        : $('gender').value === 'female'
+          ? '未找到匹配的女足球员，请检查当前名单、筛选条件和存档载入的联赛'
+          : '没有匹配的球员'
   if (result.rows.length) {
     await select(result.rows.find((x) => x.eid === keep)?.eid ?? result.rows[0].eid)
     if (keep) document.querySelector('tr.selected')?.scrollIntoView({ block: 'center' })
@@ -492,7 +494,7 @@ async function init() {
     clearTimeout(timer)
     timer = setTimeout(() => refresh(), 165)
   }
-  $('age').onchange = $('position').onchange = () => refresh()
+  $('age').onchange = $('position').onchange = $('gender').onchange = () => refresh()
   $('prev').onclick = () => refresh(page - 1)
   $('next').onclick = () => refresh(page + 1)
   $('jump').onfocus = (e) => e.target.select()
