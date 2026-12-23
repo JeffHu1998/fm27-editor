@@ -28,7 +28,7 @@ function team(id, uid, parent, type, players, manager, national = false) {
   prefix.writeUInt32LE(manager, prefix.length - 9)
   const youth = type === 18
   return Buffer.concat([prefix, num(0xffffffff), Buffer.from([players.length, 0]), ...players.map(num),
-    Buffer.alloc(8, 255), Buffer.alloc(11), Buffer.from([+national, +youth, type, 0, 0]), num(parent),
+    Buffer.alloc(8, 255), Buffer.alloc(10), Buffer.from([youth ? 12 : 0, +national, +youth, type, 0, 0]), num(parent),
     str(youth ? 'U18' : ''), Buffer.alloc(1), str(youth ? 'Youth' : ''), Buffer.alloc(1),
     num(id), num(uid), num(youth ? 999 : uid)])
 }
@@ -74,4 +74,30 @@ test('reject incomplete, duplicated or contradictory references and truncated ta
   assert.equal(relations(b, b.length, 123).managedClub, null)
   for (const end of [0, 30, 135, b.length - 129, b.length - 200])
     assert.equal(relations(b, end, 123), undefined)
+})
+
+test('optional team labels use byte lengths and ignore suffixes, but never overrun a record', () => {
+  const b = fixture()
+  const offset = b.indexOf('U18')
+  for (const value of [0, 1, 127, 255]) {
+    b[offset + 3] = value
+    b[b.indexOf('Youth') + 5] = 255 - value
+    assert.equal(relations(b, b.length, 123).managedClub.uid, 40)
+  }
+  b[offset] = 255 // undecodable label metadata, references remain intact
+  assert.deepEqual(relations(b, b.length, 123).members.get(1), new Set([12, 13]))
+  for (const size of [2, 4, 0xffffffff]) {
+    b.writeUInt32LE(size, offset - 4)
+    assert.equal(relations(b, b.length, 123), undefined)
+  }
+})
+
+test('first-team kind and club identity are independent of the age code', () => {
+  const b = fixture()
+  const at = b.length - 128 - 9 - 12 - 10 - 4
+  b[at - 3] = 255
+  assert.equal(relations(b, b.length, 123).managedClub.uid, 40)
+  b[at - 3] = 100
+  b[at - 6] = 22
+  assert.equal(relations(b, b.length, 123).managedClub, null)
 })

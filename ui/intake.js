@@ -19,9 +19,11 @@ function openIntake({ intake = [], team, date }) {
   $('intakeRows').onkeydown = null
   $('intakeDetail').replaceChildren()
   if (!intake.length) {
-    $('intakeEmpty').textContent = team
-      ? '未读到本队待报到的青训名单。请在收到青训预览邮件后、球员报到前保存游戏，再读取该存档。'
-      : '未能确认执教球队，请读取正在执教俱乐部的单人生涯存档。'
+    $('intakeEmpty').textContent = !team
+      ? '未能确认执教球队，请读取正在执教俱乐部的单人生涯存档。'
+      : !team.verified
+        ? '未能核实本存档的球队关联，无法确认本队青训名单。'
+        : '未读到本队待报到的青训名单。请读取收到青训预览邮件后、球员报到前的存档。已报到的球员请在「全梯队」中查看。'
     dialog.showModal()
     return
   }

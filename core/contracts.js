@@ -16,17 +16,17 @@ const label = (day) => (day == null ? null : new Date(day * DAY).toISOString().s
 // A 29-byte repeating record between expiry and the wage anchor is absent
 // at career start. Verify the serialized count, not just a plausible date.
 function findDates(b, anchor, start, today) {
-  for (let n = 0; n <= 32; n++) {
+  for (let n = 0; n <= 200; n++) {
     const d = anchor - 43 - 29 * n
     if (d < start + 33) break
-    if (u(b, d + 14) !== n || b[d + 8] > 40 || b[d + 12] > 12) continue
+    if (u(b, d + 14) !== n) continue
     const expiry = stamp(b, d, true)
     const joined = stamp(b, d + 4, true)
     const indefinite = w(b, d + 2) === 1900
     if (
       expiry == null ||
       joined == null ||
-      (!indefinite && (expiry < joined || expiry < today - 3660 || expiry > today + 7305))
+      (!indefinite && (expiry < today - 3660 || expiry > today + 7305))
     )
       continue
     return { d, expiry: indefinite ? null : expiry }
@@ -104,26 +104,55 @@ function offer(b, start, end, owner, since, today) {
   return latest
 }
 
-function readContract(b, eid, end, p, teams, today) {
-  const storedAsk = storedAmount(b, p)
-  let loan = null
-  for (let t = end - 23; t >= Math.max(p + 100, end - 1800); t--) {
-    if (b[t + 16] !== 1 || u(b, t) !== eid || u(b, t + 8) || b[t + 18] || u(b, t + 12) >= 10000000)
-      continue
+// Contract identity, event counts and the signature of the terms block
+// distinguish a real contract from a loan or secondary registration.
+// Dates are in game days. The printed join date can predate a renewal.
+function contractChain(b, eid, end, p, teams, today, controlling) {
+  const records = []
+  for (let t = p + 100; t + 19 <= end; t++) {
+    if (b[t] !== (eid & 255) || u(b, t) !== eid || u(b, t + 8) || u(b, t + 12) >= 10000000) continue
     const team = u(b, t + 4)
-    const marker = u(b, t + 19)
-    if (b[t + 17] === 0 && marker === 0x00ffffff) {
-      loan = { team, expiry: findDates(b, t, p, today)?.expiry }
-      continue
-    }
-    // Some parent contracts use a zero type followed by a link to the loan.
-    // Require the paired record so unrelated secondary jobs cannot match.
-    if (b[t + 17] !== 11 && (b[t + 17] !== 0 || (marker !== 0xffffffff && !(marker === 1 && loan))))
-      continue
-    const dates = findDates(b, t, p, today)
-    if (!dates) continue
-    const { d, expiry } = dates,
-      owner = teams.get(team)
+    const start = stamp(b, t - 24, true)
+    if (team === 0xffffffff || start == null || start > today || w(b, t - 22) === 1900 || !stamp(b, t - 5, true)) continue
+    if (u(b, t - 5) !== 0x076c0001 && !teams.has(team)) continue
+    const block = findDates(b, t, p, today)
+    if (!block) continue
+    const { d, expiry } = block
+    const terms = !w(b, d - 28) && b[d - 25] === 3 && u(b, d - 24) === 4
+    records.push({ t, d, team, start, expiry, terms, wage: u(b, t + 12), owner: controlling?.get(team) || teams.get(team) })
+  }
+  return records
+}
+
+function activeTerms(records, current, today) {
+  const terms = records.filter(r => r.terms)
+  if (!terms.length) return null
+  if (terms.length === 1) return terms[0]
+  const live = terms.filter(r => r.expiry == null || r.expiry >= today)
+  const latest = (a, b) => b.start - a.start || (b.expiry ?? b.start) - (a.expiry ?? a.start)
+  if (!live.length || !current) return terms.sort(latest)[0]
+  const here = live.filter(r => r.owner === current)
+  if (here.length) return here.sort(latest)[0]
+  // Away from the parent club: use the earliest active employer and
+  // its most recent renewal. Later offers from other clubs can coexist.
+  const filled = live.filter(r => r.expiry != null || r.wage)
+  const first = (filled.length ? filled : live).sort((a, b) => latest(b, a))[0]
+  return live.filter(r => r.owner === first.owner).sort(latest)[0]
+}
+
+function readContract(b, eid, end, p, teams, today, controlling) {
+  const storedAsk = storedAmount(b, p)
+  const id = u(b, p - 23)
+  const current = controlling?.get(id) || teams.get(id)
+  const records = contractChain(b, eid, end, p, teams, today, controlling)
+  const selected = activeTerms(records, current, today)
+  if (selected) {
+    const { team, t, d, expiry, owner } = selected
+    const loan = current && owner && current !== owner
+      ? records.filter(r => r.owner === current).sort((a, b) => b.start - a.start || b.t - a.t)[0]
+      : null
+    const onLoan = !!loan && !loan.terms && u(b, loan.d - 4) === 0xffffffff &&
+      loan.expiry != null && loan.expiry >= today
     const flags = b[d + 11] & 3
     const since = stamp(b, t - 5, true)
     const listed =
@@ -133,7 +162,6 @@ function readContract(b, eid, end, p, teams, today) {
       since >= today - 3653 &&
       since <= today + 6
     const loanListed = !!(flags & 2)
-    const onLoan = !!loan?.team && loan.team !== team && b[t + 19] === 1
     const active = listed ? offer(b, p, d - 33, owner, since, today) : null
     const { release, conditional } = clauses(b, p, d)
     return {

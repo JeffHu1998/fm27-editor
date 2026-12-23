@@ -4,7 +4,7 @@ const { nations } = require('./schema')
 const { rate } = require('./ratings')
 const { readContract } = require('./contracts')
 const { scanner } = require('./scan')
-const { relations } = require('./relations')
+const { relations, teamTrailer } = require('./relations')
 const { decodeIntake } = require('./intake')
 const u = (b, i) => b[i] + b[i + 1] * 256 + b[i + 2] * 65536 + b[i + 3] * 16777216
 const w = (b, i) => b[i] + b[i + 1] * 256
@@ -43,8 +43,24 @@ function pools(b, scan) {
     }
     if (n > 10000) {
       if (!tables.length) begin = i
+      // Some saves append generated names after an empty slot. Once the
+      // dense prefix is established, use the declared count and exact IDs.
+      const count = i >= 4 ? u(b, i - 4) : 0
+      if (last + 1 === n && count > n && count <= 4000000) {
+        let next = j
+        for (let id = n; id < count; id++) {
+          if (next + 8 > b.length || u(b, next) !== id) break
+          const size = u(b, next + 4)
+          if (size > 251 || next + 8 + size > b.length) break
+          next += 8 + size
+          if (id + 1 === count) {
+            j = next
+            last = id
+          }
+        }
+      }
       const table = new Uint32Array(last + 1)
-      for (let k = i; k < j; k += 8 + b[k + 4]) table[u(b, k)] = k + 8
+      for (let k = i; k < j; k += 8 + b[k + 4]) if (b[k + 4]) table[u(b, k)] = k + 8
       tables.push(table)
       if (tables.length === 3) return { tables, begin, end: j }
     }
@@ -109,16 +125,13 @@ function readClubs(b, end, scan) {
   return clubs
 }
 
-// q precedes the counted member vector. Two length-prefixed, terminated
-// names between the club reference and the trailer can both be nonempty.
+// q precedes the counted member vector. Share the framing with the full reader.
 function teamRecord(b, q, end, expected) {
   if (q + 56 > end) return null
   const count = w(b, q + 4), link = q + 30 + 4 * count
   if (count > 500 || link + 26 > end || b[link - 5] || b[link - 4] > 1) return null
-  const second = link + 9 + u(b, link + 4)
-  if (second + 17 > end || b[second - 1]) return null
-  const j = second + 5 + u(b, second)
-  if (j + 12 > end || b[j - 1] || u(b, j) !== expected || !trailer(b, j)) return null
+  const j = teamTrailer(b, link + 4, end)
+  if (j < 0 || u(b, j) !== expected || !trailer(b, j)) return null
   return { count, link, uid: u(b, j + 4), named: j !== link + 14 }
 }
 function clubIndex(b, end, managerId, scan) {
@@ -131,16 +144,16 @@ function clubIndex(b, end, managerId, scan) {
       if (i >= limit) break
     }
     const tag = b[i + 12]
-    if ((tag !== 10 && tag !== 11) || !trailer(b, i)) continue
+    if (tag !== 10 || !trailer(b, i)) continue
     const team = u(b, i) + 1
-    const q = i + (tag === 10 ? 42 : 96)
+    const q = i + 42
     const record = teamRecord(b, q, end, team)
     if (!record) continue
     const { count, link, uid, named } = record
-    const type = b[link - 3], club = clubs.get(u(b, link))
+    const type = b[link - 6], club = clubs.get(u(b, link))
     if (!club || (!named && uid !== club.uid)) continue
     teams.set(team, club)
-    const senior = type === 100 && uid === club.uid
+    const senior = type === 0 && uid === club.uid
     if (managerId && senior && u(b, q - 17) === NONE && u(b, q - 9) === managerId)
       appointments.set(club.uid, club)
     if (!count) continue
@@ -155,14 +168,14 @@ function clubIndex(b, end, managerId, scan) {
       continue
     if (senior) {
       firstTeams.set(club.uid, firstTeams.has(club.uid) ? null : ids)
-    } else if (type >= 16 && type <= 25) {
+    } else if ([9, 10, 11, 12, 18].includes(type)) {
       club.youth ??= new Set()
       for (const id of ids) club.youth.add(id)
     }
     // An all-star selection can share the player with a regular senior team.
     // Keep both official lists, but don't overwrite a club with a selection
     // that has neither competition reference. Explicit loans still take priority.
-    const regular = senior && (tag !== 10 || u(b, i + 17) !== NONE || u(b, i + 21) !== NONE)
+    const regular = senior && (u(b, i + 17) !== NONE || u(b, i + 21) !== NONE)
     for (const id of ids) if (regular || !squads.has(id)) squads.set(id, club)
   }
   const managedClub = appointments.size === 1 ? appointments.values().next().value : null
@@ -184,9 +197,11 @@ function identity(b, view, start, end, tables, year, dates, scan) {
     if (d + 30 > end) continue
     const y = w(b, d + 2), day = w(b, d), country = w(b, d + 14)
     if (!day || day > 366 || y < year - 80 || y > year - 12 || country > 500) continue
+    const commonId = u(b, i + 10)
+    if ([u(b, i), u(b, i + 5), commonId].some(id => id !== NONE && id >= 4000000)) continue
     const a = first[u(b, i)],
       s = last[u(b, i + 5)],
-      c = common[u(b, i + 10)]
+      c = common[commonId] || first[commonId] || last[commonId]
     if ((!a && !s && !c) || (!u(b, i) && !u(b, i + 5))) continue
     const full = b.toString('utf8', i + 19, d).replace(/\s+/g, ' '),
       firstName = read(a), lastName = read(s),
@@ -207,6 +222,7 @@ function identity(b, view, start, end, tables, year, dates, scan) {
       name,
       full: full || simple || name,
       simple,
+      nationId: country,
       firstName,
       lastName,
       nation: nations[country] ?? '地区 ' + country,
@@ -234,7 +250,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
   const index = relations(b, begin, managerId, scan) || clubIndex(b, begin, managerId, scan)
   const { teams, members, squads, clubs, firstTeams, managedClub } = index
   const intake = decodeIntake(regeneration, managedClub, date, (table, id) => {
-    const p = tables[table][id]
+    const p = tables[table][id] || (table === 2 && (tables[0][id] || tables[1][id]))
     return p ? b.toString('utf8', p, p + b[p - 4]) : ''
   })
   const players = [],
@@ -291,7 +307,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
     const person = identity(b, view, p + 84, q, tables, year, dates, scan)
     if (!person) continue
     const { name, full, simple, nation, birth, hidden } = person
-    const contract = readContract(b, eid, person.i, p, teams, today)
+    const contract = readContract(b, eid, person.i, p, teams, today, index.controlling)
     const loanClub = teams.get(contract.loanTeam)
     const club = direct || loanClub || squads.get(eid) || teams.get(contract.team)
     const attrs = new Uint8Array(62)
@@ -313,6 +329,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
       simple,
       full,
       nation,
+      nationId: person.nationId,
       birth,
       age,
       uid,

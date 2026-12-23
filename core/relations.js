@@ -26,6 +26,18 @@ function footer(b, i, limit, last) {
   return at + 5 <= limit && b[at] === 1 && u(b, at + 1) === last
 }
 
+// Each optional label is [u32 byte length, bytes, one opaque byte].
+// Locating the IDs only needs the lengths. A translation, invalid UTF-8,
+// or an unfamiliar suffix must not invalidate unrelated teams' rosters.
+function teamTrailer(b, start, limit) {
+  let j = start
+  for (let field = 0; field < 2; field++) {
+    if (j + 5 > limit) return -1
+    j += 5 + u(b, j)
+  }
+  return j + 12 <= limit ? j : -1
+}
+
 function readTeams(b, { start, count }, limit) {
   if (count * 86 > limit - start) return
   const rows = new Array(count), sizes = new Map()
@@ -40,16 +52,14 @@ function readTeams(b, { start, count }, limit) {
     if (q + 56 > limit) return
     const n = w(b, q + 4), link = q + 30 + 4 * n
     if (link + 26 > limit || b[link - 5] !== tag - 10 || b[link - 4] > 1) return
-    let j = link + 4
-    for (let field = 0; field < 2; field++) {
-      j += 5 + u(b, j)
-      if (j + 12 > limit || b[j - 1]) return
-    }
+    const j = teamTrailer(b, link + 4, limit)
+    if (j < 0) return
     const id = u(b, j), uid = u(b, j + 4)
     if (!valid(uid) || id >= count || rows[id]) return
     const club = tag === 10 ? u(b, link) : null
     if (club !== null) sizes.set(club, (sizes.get(club) || 0) + 1)
-    rows[id] = { club, uid, secondary: u(b, j + 8), type: b[link - 3], manager: u(b, q - 9), q, n }
+    rows[id] = { club, uid, secondary: u(b, j + 8), type: b[link - 6],
+      maxAgeCode: b[link - 3], manager: u(b, q - 9), q, n }
     last = uid
     i = j + 12
   }
@@ -115,16 +125,23 @@ function readClubs(b, { start, count }, table) {
         if (t.uid === uid && t.secondary === secondary) main = key
       }
       if (ids.length !== n || (!special && n && main === null)) continue
-      found = { j, id, uid, main, ids }
+      found = { j, id, uid, main, ids, affiliateAt: y + 1 + 4 * n }
       // A bogus length can jump over whole records. Prefer the earliest
       // confirmed boundary, even if the vector starts later.
       bound = Math.min(bound, j - 10)
     }
     if (!found) return
-    const { id, uid, main, ids, j } = found
+    const { id, uid, main, ids, j, affiliateAt } = found
     seen.add(id)
     if (ids.length) linked++
-    if (label) clubs.set(id, { id, uid, name: label.name, full: label.full, main, ids })
+    if (label) {
+      const club = { id, uid, name: label.name, full: label.full, main, ids }
+      // The second counted list references teams stored by other clubs.
+      // Keep them separate from the club's own verified roster.
+      if (b[affiliateAt]) club.affiliates = Array.from({ length: b[affiliateAt] },
+        (_, m) => u(b, affiliateAt + 1 + 4 * m))
+      clubs.set(id, club)
+    }
     last = uid
     i = j + 12
   }
@@ -138,7 +155,7 @@ function indexTables(b, rows, clubs, managerId) {
     for (const key of club.ids) {
       const t = rows[key]
       teams.set(key, club)
-      const senior = key === club.main && t.type === 100
+      const senior = key === club.main && t.type === 0
       if (managerId && senior && t.manager === managerId) jobs.push(club)
       if (!t.n) continue
       const ids = new Set()
@@ -158,7 +175,16 @@ function indexTables(b, rows, clubs, managerId) {
       }
     }
   }
-  return { teams, members, squads, clubs, firstTeams, managedClub: jobs.length === 1 ? jobs[0] : null }
+  const controlling = new Map()
+  for (const club of clubs.values()) {
+    if (!club.affiliates) continue
+    for (const key of club.affiliates) {
+      if (teams.has(key) && teams.get(key) !== club)
+        controlling.set(key, controlling.has(key) ? null : club)
+    }
+  }
+  return { teams, members, squads, clubs, controlling, firstTeams,
+    managedClub: jobs.length === 1 ? jobs[0] : null }
 }
 function relations(b, end, managerId, scan) {
   for (const header of headers(b, 11, end, scan)) {
@@ -171,4 +197,4 @@ function relations(b, end, managerId, scan) {
     }
   }
 }
-module.exports = { relations }
+module.exports = { relations, teamTrailer }

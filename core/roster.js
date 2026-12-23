@@ -3,7 +3,7 @@ const { fold } = require('./player-names')
 const { rate, compile } = require('./ratings')
 const { check } = require('./archive')
 const { names, positions, codes } = require('./schema')
-const { ValueIndex } = require('./value-index')
+const { ValueIndex, marketValue } = require('./value-index')
 const { Recruitment, validatePlan } = require('./recruitment')
 const fields = new Set([
   'age',
@@ -101,7 +101,7 @@ function predicate(
     check(fields.has(key) || attrKey(key), '无效的筛选字段')
     const i = attrKey(key) ? Number(key.slice(1)) : -1
     return (p) => {
-      const n = i < 0 ? p[key] : p.attrs[i]
+      const n = key === 'value' ? marketValue(p.value) : i < 0 ? p[key] : p.attrs[i]
       return n != null && (min == null || n >= min) && (max == null || n <= max)
     }
   })
@@ -215,8 +215,8 @@ class Roster {
       const idx = attrKey(sort) ? Number(sort.slice(1)) : -1
       const basis = benchmarks[sort]
       items.sort((x, y) => {
-        const a = idx < 0 ? x[sort] : x.attrs[idx],
-          b = idx < 0 ? y[sort] : y.attrs[idx]
+        const a = sort === 'value' ? marketValue(x.value) : idx < 0 ? x[sort] : x.attrs[idx],
+          b = sort === 'value' ? marketValue(y.value) : idx < 0 ? y[sort] : y.attrs[idx]
         if (a == null || b == null) return (a == null) - (b == null)
         if (sort === 'status') return direction * byStatus(a, b) || y.score - x.score
         if (sort === 'expiry' || sort === 'listedSince' || sort === 'loanExpiry')

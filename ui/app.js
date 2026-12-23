@@ -255,7 +255,7 @@ function renderList(result) {
         (p) => `<tr data-id="${p.eid}">
    <td title="${playerTitle(p)}"><b>${p.changed ? '✎ ' : ''}${esc(p.name)}</b>${englishLabel(p)}<small>${p.loanedOut ? '<em>外租</em>' : ''}${esc(p.nation)}</small></td>
    <td>${p.age}</td><td>${schema.positions[p.best]}</td><td title="${esc(p.club)}">${esc(p.club || '—')}</td>
-   <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra) : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : p.extra) : money(p.value)}</td>
+   <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra) : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : p.extra) : valuation(p.value)}</td>
    <td><span class="rank ${p.score < 60 ? 'mid' : ''}">${p.score.toFixed(1)}</span></td>
    <td class="bargain ${p.bargain >= 90 ? 'high' : ''}" title="${bargainDetail(p)}">${bargainText(p)}</td></tr>`,
       )

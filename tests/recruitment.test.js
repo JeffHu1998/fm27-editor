@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { findDates, clauses, offer, storedAmount, stamp } = require('../core/contracts')
+const { readContract, findDates, clauses, offer, storedAmount, stamp } = require('../core/contracts')
 const { costs, validatePlan } = require('../core/recruitment')
 const { Roster } = require('../core/roster')
 function date(b, i, day, year = 2026) {
@@ -26,6 +26,52 @@ test('contract date follows repeated rows, sentinel and invalid dates', () => {
   assert.equal(findDates(b, t, 0, today).expiry, null)
   date(b, d, 366, 2027)
   assert.equal(findDates(b, t, 0, today), null)
+})
+function contractFixture(current) {
+  const b = Buffer.alloc(900), today = date(b, 0, 100)
+  const parent = { id: 10, name: 'Parent' }
+  const teams = new Map([[1, parent], [2, { id: 20, name: 'Other' }]])
+  b.writeUInt32LE(current, 50 - 23)
+  let t = 240
+  function add(team, start, wage, year = 2027) {
+    const d = t - 43
+    if (wage != null) {
+      b[d - 25] = 3
+      b.writeUInt32LE(4, d - 24)
+      b.writeUInt32LE(wage, t + 12)
+    } else b.writeUInt32LE(0xffffffff, d - 4)
+    date(b, d, 181, year)
+    date(b, d + 4, 1)
+    date(b, t - 24, start)
+    date(b, t - 5, 1, 1900)
+    b.writeUInt32LE(100, t)
+    b.writeUInt32LE(team, t + 4)
+    b[t + 16] = 1
+    t += 150
+  }
+  const read = controlled => readContract(b, 100, b.length, 50, teams, today,
+    controlled ? new Map([[2, parent]]) : undefined)
+  return { add, read }
+}
+test('renewals use effective start, not join date, position or future terms', () => {
+  const { add, read } = contractFixture(1)
+  add(1, 20, 500, 2029)
+  add(1, 10, 250)
+  add(1, 180, 900, 2030)
+  assert.equal(read().wage, 500)
+  assert.equal(read().expiry, '2029-06-30')
+})
+test('a secondary registration alone has no wage and a controlled B team is not a loan', () => {
+  const { add, read } = contractFixture(2)
+  add(2, 20, null)
+  assert.equal(read().wage, null)
+  assert.equal(read().expiry, null)
+  add(1, 10, 350)
+  assert.equal(read().onLoan, true)
+  assert.equal(read().loanExpiry, '2027-06-30')
+  assert.equal(read(true).onLoan, false)
+  assert.equal(read(true).wage, 350)
+  assert.equal(read(true).loanExpiry, null)
 })
 test('bonus and conditional clauses stay separate from ordinary release', () => {
   const b = Buffer.alloc(500),

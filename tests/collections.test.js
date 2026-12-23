@@ -79,8 +79,8 @@ test('club and squad belong to their own trailing IDs after a named youth team',
     num(123).copy(header, 21)
     return Buffer.concat([
       header, num(456), Buffer.from([1, 0]), num(member), Buffer.alloc(8, 255),
-      Buffer.alloc(11), Buffer.from([+national, 0, type, 0, 0]), num(parent),
-      str(name), Buffer.alloc(1), str(name), Buffer.alloc(1), trailer(id, uid),
+      Buffer.alloc(10), Buffer.from([type === 19 ? 11 : 0, +national, 0, type, 0, 0]), num(parent),
+      str(name), Buffer.from([name ? 255 : 0]), str(name), Buffer.alloc(1), trailer(id, uid),
     ])
   }
   const data = (second) => Buffer.concat([

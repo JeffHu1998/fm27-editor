@@ -1,12 +1,18 @@
 'use strict'
 
+// Preserve the raw value for editing. A 300M transfer valuation is a
+// placeholder; the same number as a fee or a cost is an ordinary amount.
+function marketValue(value) {
+  return value === 300000000 ? null : value
+}
+
 // Fix the comparison population at load time so filters and individual edits
 // never move the baseline for other players.
 function priceCurve(players, priceKey) {
   const bands = new Map()
   for (const player of players) {
     const { score } = player
-    const value = player[priceKey]
+    const value = priceKey === 'value' ? marketValue(player.value) : player[priceKey]
     if (!(value > 0) || !Number.isFinite(score)) continue
     const band = Math.floor(Math.log2(value))
     if (!bands.has(band)) bands.set(band, [])
@@ -45,10 +51,11 @@ function baseline(points, value) {
 class ValueIndex {
   constructor(players, priceKey = 'value', rankKey = 'bargain', benchmarkKey = 'benchmark') {
     this.points = priceCurve(players, priceKey)
+    this.valuation = priceKey === 'value'
     this.percentiles = new Float64Array(20001)
     let count = 0
     for (const p of players) {
-      p[benchmarkKey] = baseline(this.points, p[priceKey])
+      p[benchmarkKey] = baseline(this.points, this.valuation ? marketValue(p.value) : p[priceKey])
       if (p[benchmarkKey] == null) continue
       this.percentiles[this.bucket(p.score, p[benchmarkKey])]++
       count++
@@ -68,9 +75,9 @@ class ValueIndex {
     return benchmark == null ? null : this.percentiles[this.bucket(score, benchmark)]
   }
   evaluate(score, value) {
-    const benchmark = baseline(this.points, value)
+    const benchmark = baseline(this.points, this.valuation ? marketValue(value) : value)
     return { benchmark, bargain: this.rank(score, benchmark) }
   }
 }
 
-module.exports = { ValueIndex }
+module.exports = { ValueIndex, marketValue }

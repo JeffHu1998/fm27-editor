@@ -11,6 +11,7 @@ function bargainText(p) {
   return p.bargain == null ? '—' : p.bargain.toFixed(2) + (p.value === 0 ? '*' : '')
 }
 function bargainDetail(p) {
+  if (p.value === 300000000) return '存档中的 3 亿英镑为特殊占位值，不参与身价估算或排名。'
   if (p.bargain == null) return '缺少身价或有效价位样本，无法评估性价比。'
   const diff = p.score - p.benchmark
   const note = p.value === 0 ? '身价为 0，按最低有效价位估算。' : ''
@@ -26,6 +27,7 @@ const money = (v) =>
           ? +(v / 1e4).toFixed(v >= 1e6 ? 0 : 1) + '万'
           : num(v))
 const exact = (v) => (v == null ? '未读取' : '£' + num(v))
+const valuation = v => v === 300000000 ? '占位值' : money(v)
 const icons = {
   folder: 'M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 9H3z',
   save: 'M5 3h12l4 4v13H3V3h2M8 3v6h8V3M7 20v-7h10v7',
@@ -140,7 +142,7 @@ function tabContent(p) {
       '国籍 / 地区': p.nation,
       俱乐部: p.club || '未关联',
       身高: p.height + ' cm',
-      存档身价: exact(p.value),
+      存档身价: p.value === 300000000 ? '占位值（3 亿英镑）' : exact(p.value),
       性价比: bargainText(p),
       合同周薪: exact(p.wage),
       当前能力: p.ca,
@@ -170,7 +172,7 @@ function renderProfile(p) {
     <div class="metrics">${[
       ['当前能力', p.ca],
       ['潜在能力', p.pa],
-      ['身价', money(p.value), exact(p.value)],
+      ['身价', valuation(p.value), exact(p.value)],
       ['周薪', money(p.wage), exact(p.wage)],
       ['身价性价比', bargainText(p), bargainDetail(p)],
     ]

@@ -103,7 +103,7 @@ function verify(file, roundtrip) {
   )
   assert.ok(
     players.every((p) =>
-      p.value == null
+      p.value == null || p.value === 300000000
         ? p.bargain == null
         : Number.isFinite(p.bargain) && p.bargain >= 0 && p.bargain <= 100,
     ),
