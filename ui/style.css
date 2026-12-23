@@ -1270,6 +1270,47 @@ dialog form {
 input[type=checkbox] { height: auto; vertical-align: middle; accent-color: var(--green); }
 #updateStatus { overflow-wrap: anywhere; color: var(--green); margin-top: 12px; }
 #updateDialog .explain { line-height: 1.8; margin-top: 12px; }
+#showIntake.available {
+  color: #00654e;
+  background: #e4f6ee;
+  font-weight: 600;
+}
+#intake { width: min(1160px, 95vw); }
+#intakeClub { color: var(--sub); margin-left: 14px; }
+#intakeBody {
+  display: grid;
+  grid-template-columns: 54% 46%;
+  height: min(68vh, 740px);
+}
+.intakeScroll { overflow: auto; scrollbar-width: thin; }
+#intakeBody :is(th, td) { width: 12%; padding: 0 6px; }
+#intakeBody :is(th, td):first-child { width: 43%; padding-left: 20px; }
+#intakeBody :is(th, td):nth-child(3) { width: 21%; }
+#intakeBody td:last-child { font-weight: 600; color: #00785d; }
+#intakeRows tr { cursor: pointer; }
+#intakeRows tr:not(.selected):hover { background: #f4faf8; }
+#intakeRows td { height: 42px; }
+#intakeBody button:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+#intakeBody button {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  display: block;
+  max-width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#intakeBody button:hover, #intakeHead [aria-sort] { color: var(--green); }
+#intakeDetail { border-left: 1px solid var(--line); padding: 20px 24px; }
+#intakeDetail h3 { margin: 0; }
+#intakeDetail > small { color: var(--sub); user-select: text; }
+#intakeDetail p { color: var(--sub); margin: 5px 0 18px; }
+#intakeDetail .attrGrid { grid-template-columns: 1fr 1fr; gap: 18px; }
+#intakeHelp { padding: 12px 20px; border-top: 1px solid var(--line); margin: 0; }
 #updates { color: var(--green); }
 #message { white-space: pre-line; }
 

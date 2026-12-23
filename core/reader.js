@@ -5,6 +5,7 @@ const { rate } = require('./ratings')
 const { readContract } = require('./contracts')
 const { scanner } = require('./scan')
 const { relations } = require('./relations')
+const { decodeIntake } = require('./intake')
 const u = (b, i) => b[i] + b[i + 1] * 256 + b[i + 2] * 65536 + b[i + 3] * 16777216
 const w = (b, i) => b[i] + b[i + 1] * 256
 function range(b, i, n, high) {
@@ -220,7 +221,7 @@ function personGender(bytes, closingEid) {
   return bytes[closingEid - 7] & 0x10 ? 'female' : 'male'
 }
 
-function parse(b, scoring = rate, managerId) {
+function parse(b, scoring = rate, managerId, regeneration) {
   const view = new DataView(b.buffer, b.byteOffset, b.length)
   const dates = new Map()
   const year = w(b, 52),
@@ -232,6 +233,10 @@ function parse(b, scoring = rate, managerId) {
   const { begin, end, tables } = pools(b, scan)
   const index = relations(b, begin, managerId, scan) || clubIndex(b, begin, managerId, scan)
   const { teams, members, squads, clubs, firstTeams, managedClub } = index
+  const intake = decodeIntake(regeneration, managedClub, date, (table, id) => {
+    const p = tables[table][id]
+    return p ? b.toString('utf8', p, p + b[p - 4]) : ''
+  })
   const players = [],
     known = new Set()
   let blocks = 0
@@ -354,7 +359,7 @@ function parse(b, scoring = rate, managerId) {
     p = q + 11
   }
   check(players.length > 0, '没有识别到完整球员记录')
-  return { players, firstTeams, clubs, managedClub, members, date,
+  return { players, firstTeams, clubs, managedClub, members, date, intake,
     stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size, verified: !!members } }
 }
 module.exports = { parse, clubIndex, personGender }

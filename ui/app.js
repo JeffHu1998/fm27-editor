@@ -60,6 +60,7 @@ async function openFile(auto = false) {
     const result = await call('open', auto)
     if (!result) return
     meta = result
+    updateIntake(meta)
     const labels = new Map()
     $('candidateList').replaceChildren(
       ...meta.candidates.map(({ name, pool, total }) => {
@@ -307,7 +308,7 @@ async function refresh(next = 0, keep = null) {
           : '没有匹配的球员'
   if (result.rows.length) {
     await select(result.rows.find((x) => x.eid === keep)?.eid ?? result.rows[0].eid)
-    if (keep) document.querySelector('tr.selected')?.scrollIntoView({ block: 'center' })
+    if (keep) $('rows').querySelector('tr.selected')?.scrollIntoView({ block: 'center' })
   } else {
     person = null
     $('profile').innerHTML = '<div class="empty">调整筛选条件后查看球员</div>'
@@ -475,6 +476,7 @@ async function init() {
     '<option value="">全部位置</option><option value="outfield">排除门将</option>' +
     schema.positions.map((n, i) => `<option value="${i}">${n}</option>`).join('')
   $('open').onclick = () => openFile()
+  $('showIntake').onclick = () => openIntake(meta)
   for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
     el.onclick = () => changePool(el.dataset.pool)
   }
@@ -558,7 +560,7 @@ async function init() {
     }
     if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
       e.preventDefault()
-      const row = document.querySelector('tr.selected')
+      const row = $('rows').querySelector('tr.selected')
       const next = e.key === 'ArrowDown' ? row?.nextElementSibling : row?.previousElementSibling
       if (next) {
         select(Number(next.dataset.id))

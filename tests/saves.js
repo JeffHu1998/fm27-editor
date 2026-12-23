@@ -6,6 +6,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const { open, saveCopy } = require('../core/archive')
 const { parse } = require('../core/reader')
+const { regeneration } = require('../core/intake')
 const { Roster } = require('../core/roster')
 const { humanManager, managedSquad, importLists } = require('../core/collections')
 const { savedCandidates } = require('../core/candidates')
@@ -16,7 +17,14 @@ function verify(file, roundtrip) {
   const start = performance.now()
   const raw = fs.readFileSync(path.join(dir, file))
   const { bytes, entries } = open(raw)
-  const { players, stats, date, firstTeams, clubs, managedClub, members } = parse(bytes, undefined, humanManager(raw, entries))
+  const manager = humanManager(raw, entries)
+  const { players, stats, date, firstTeams, clubs, managedClub, members, intake } =
+    parse(bytes, undefined, manager, regeneration(raw, entries))
+  console.log('Intake', date, intake.length)
+  for (const p of intake) {
+    assert.ok(managedClub && !('eid' in p) && !('p' in p))
+    assert.ok(p.ca <= p.pa && p.attrs.length === 54 && p.attrs.every(v => v >= 1 && v <= 20))
+  }
   const roster = new Roster(players, bytes)
   const female = roster.query({ gender: 'female' })
   const male = roster.query({ gender: 'male' })
@@ -179,7 +187,8 @@ function verify(file, roundtrip) {
             .equals(raw.subarray(old.start, old.start + old.length)),
         )
     })
-    const reloaded = parse(reopened.bytes).players
+    const { players: reloaded, intake: preview } = parse(reopened.bytes, undefined, manager, regeneration(copy, reopened.entries))
+    assert.deepEqual(preview, intake)
     assert.equal(reloaded.length, players.length)
     const after = reloaded.find((p) => p.eid === player.eid)
     assert.deepEqual(after.attrs, player.attrs)

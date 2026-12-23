@@ -42,6 +42,7 @@
           <button data-pool="all">全部球员</button>
           <button data-pool="squad" id="mySquad">我的阵容</button>
           <button data-pool="club" id="myClub">全梯队</button>
+          <button id="showIntake" aria-haspopup="dialog">青训预览</button>
           <button data-pool="candidates" id="candidates">候选名单</button>
           <button data-pool="shortlist" id="myShortlist">外部名单</button>
           <span class="spacer"></span>
@@ -229,6 +230,25 @@
         <p>原存档始终保持不变</p>
       </div>
     </div>
+    <dialog id="intake" aria-labelledby="intakeTitle">
+      <div class="dialogTitle">
+        <h2 id="intakeTitle">青训预览</h2>
+        <span id="intakeClub"></span>
+        <span class="spacer"></span>
+        <button class="close quiet" aria-label="关闭青训预览">×</button>
+      </div>
+      <div id="intakeEmpty" class="empty"></div>
+      <div id="intakeBody" hidden>
+        <div class="intakeScroll">
+          <table aria-label="尚未报到的青训球员">
+            <thead><tr id="intakeHead"></tr></thead>
+            <tbody id="intakeRows"></tbody>
+          </table>
+        </div>
+        <div class="intakeScroll" id="intakeDetail"></div>
+      </div>
+      <p class="explain" id="intakeHelp">只读预览 · CA、意志力、大赛发挥等数值可能变化。球员报到后请在「全梯队」中查看最新数据。</p>
+    </dialog>
     <dialog id="notice">
       <h2 id="noticeTitle"></h2>
       <p id="message"></p>
@@ -237,6 +257,7 @@
     <script src="profile.js"></script>
     <script src="deals.js"></script>
     <script src="settings.js"></script>
+    <script src="intake.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto')
 const { open, saveCopy, check } = require('./archive')
 const { compile } = require('./ratings')
 const { parse } = require('./reader')
+const { regeneration } = require('./intake')
 const { Roster } = require('./roster')
 const { humanManager, managedSquad, importLists } = require('./collections')
 const { savedCandidates } = require('./candidates')
@@ -26,7 +27,7 @@ const handlers = {
     try {
       raw = fs.readFileSync(file)
       archive = open(raw)
-      parsed = parse(archive.bytes, scoring, humanManager(raw, archive.entries))
+      parsed = parse(archive.bytes, scoring, humanManager(raw, archive.entries), regeneration(raw, archive.entries))
       const lookup = names?.lookup(parsed.players)
       roster = new Roster(parsed.players, archive.bytes, scoring)
       originals = await lookup
@@ -52,6 +53,7 @@ const handlers = {
       build,
       date,
       stats,
+      intake: parsed.intake,
       candidates: candidates.map((group) => group.info),
       team: team && {
         name: team.name,
