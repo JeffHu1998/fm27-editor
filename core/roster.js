@@ -10,6 +10,7 @@ const fields = new Set([
   'ca',
   'pa',
   'score',
+  'rawScore',
   'bargain',
   'height',
   'wage',
@@ -48,6 +49,7 @@ function summary(p, changed) {
     ca,
     pa,
     score,
+    rawScore: p.rawScore,
     value,
     wage,
     height,
@@ -141,7 +143,11 @@ function predicate(
     )
       return false
     if (edited && !edits.has(p.eid)) return false
-    if (position === 'outfield' ? p.best === 0 : position !== '' && !(p.pos[Number(position)] >= 15)) return false
+    if (position !== '') {
+      const keeper = position === '0' || position === 0
+      if (keeper !== (p.best === 0)) return false
+      if (!keeper && position !== 'outfield' && !(p.pos[Number(position)] >= 15)) return false
+    }
     if (clubKey && !p.club.toLowerCase().includes(clubKey)) return false
     if (nation && !p.nation.includes(nation)) return false
     for (const f of filters) if (!f(p)) return false
@@ -172,6 +178,7 @@ class Roster {
       if (base) p.value = base.value
       const r = next(base?.attrs ?? p.attrs, false, p.best)
       p.score = r.score
+      p.rawScore = r.rawScore
       p.used = r.used
     }
     this.rate = next
@@ -274,8 +281,8 @@ class Roster {
   preview({ id, attrs, value }) {
     const player = this.byId.get(id)
     check(id == null || player, '球员记录无效')
-    const { score } = this.rate(attrs, false, player?.best)
-    return { score, ...this.market.evaluate(score, value) }
+    const { score, rawScore } = this.rate(attrs, false, player?.best)
+    return { score, rawScore, ...this.market.evaluate(score, value) }
   }
   edit({ id, values }) {
     const p = this.byId.get(id)

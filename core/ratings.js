@@ -1,7 +1,44 @@
 'use strict'
 const keeperRates = require('./goalkeeper')
-// Index, reference-only L20−L1, then the five signed adjacent gains (percentage points).
+// 球员打分权重 v20261225, B5:G38. Each gain covers the entire interval.
 const source = [
+  [38, 16, 14, 12, 11, 10], // 速度
+  [34, 13, 11, 9, 8.5, 7.5], // 爆发力
+  [37, 10, 9, 8, 8, 8], // 耐力
+  [39, 5, 5, 5.5, 6.5, 7], // 弹跳
+  [57, 18.5, 3, 2, 1, 1], // 抗压
+  [17, 5, 5, 5, 4, 3.5], // 预判
+  [53, 4.5, 4, 4, 3.5, 3], // 集中
+  [29, 15, 1.5, 0.5, 0.5, 0.5], // 工作投入
+  [36, 9, 4.5, 2, 1.5, 1], // 强壮
+  [42, 6, 3.5, 2, 1.5, 1], // 平衡
+  [2, 2, 2, 2, 2, 2], // 射门
+  [1, 2, 2, 2, 2, 2], // 盘带
+  [44, 2, 2, 2, 1.5, 1], // 稳定性
+  [46, 3, 2.5, 1, 0.5, 0.5], // 灵活
+  [52, 3, 2, 1.5, 0, 0], // 镇定
+  [10, 2, 1.5, 1.5, 0.5, 0.5], // 视野
+  [4, 2, 2, 1, 0.5, 0.5], // 远射
+  [24, 2, 1.5, 1, 0.5, 0.5], // 弱势脚
+  [51, 1.5, 1, 1, 0.5, 0], // 意志力
+  [18, 1.5, 1, 0.5, 0, 0], // 决断
+  [3, 1.5, 1, 0.5, 0, 0], // 头球
+  [47, 0.5, 0.5, 0.5, 0.5, 0], // 大赛发挥
+  [22, 1, 0.5, 0, 0, 0], // 停球
+  [28, 0, 0, 0, 0, 0], // 团队合作
+  [7, 0, 0, 0, 0, 0], // 传球
+  [5, 0, 0, 0, 0, 0], // 盯人
+  [23, 0, 0, 0, 0, 0], // 技术
+  [20, 0, 0, 0, 0, 0], // 防守站位
+  [6, 0, 0, 0, 0, 0], // 无球跑动
+  [43, 0, 0, 0, 0, 0], // 勇敢
+  [45, 0, 0, 0, 0, 0], // 侵略性
+  [26, 0, 0, 0, 0, 0], // 才华
+  [9, 0, 0, 0, 0, 0], // 抢断
+  [0, 0, 0, 0, 0, 0], // 传中
+]
+// v1.2.0 saved multipliers without their gains. Preserve those copies.
+const legacy = [
   [38, 48.2, 9.2, 9.9, 12.6, 8.2, 8.2],
   [34, 47.2, 7, 10.7, 11.5, 9.6, 8.5],
   [37, 26.5, 7.6, 5.8, 4, 7.7, 1.5],
@@ -38,7 +75,7 @@ const source = [
   [26, -4.6, -0.6, -1.3, -0.8, 0.5, -2.4],
 ]
 const knots = [1, 4, 8, 12, 16, 20]
-function curve(id, referenceTotal, deltas) {
+function curve(id, deltas) {
   const values = [null, 0]
   for (let i = 0; i < deltas.length; i++) {
     const width = knots[i + 1] - knots[i]
@@ -47,25 +84,40 @@ function curve(id, referenceTotal, deltas) {
   }
   return {
     id,
-    referenceTotal,
     deltas,
     values,
     low: Math.min(...values.slice(1)),
     high: Math.max(...values.slice(1)),
   }
 }
-const curves = source.map(([id, total, ...deltas]) => curve(id, total, deltas))
+const curves = source.map(([id, ...deltas]) => curve(id, deltas))
+const rawMax = curves.reduce((n, c) => n + c.high, 0)
+const footLevel = attrs => Math.min(attrs[24], attrs[25])
+// Half-point gains divided by three or four are exact in units of 1/24.
+// Use the same unrounded total for the worksheet and the 100-point scale.
+const units = curves.filter(c => c.high).map(c => ({
+  id: c.id, points: c.values.map(n => Math.round(n * 24)),
+}))
+function worksheet(attrs) {
+  let sum = 0
+  for (const item of units) {
+    const level = item.id === 24 ? footLevel(attrs) : attrs[item.id]
+    if (!level) return null
+    sum += item.points[level]
+  }
+  return sum / 24
+}
 const { names } = require('./schema')
 const keeperIds = keeperRates.map(([id]) => id)
 const defaults = [
-  { id: 'field', name: '全部位置（除门将外）', scope: 'field', mode: 'curve', rows: curves.map(c => [c.id, 1, c.deltas]) },
+  { id: 'field', name: '全部位置（除门将外）', scope: 'field', mode: 'curve', weakFoot: true, rows: curves.map(c => [c.id, 1, c.deltas]) },
   { id: 'keeper', name: '门将', scope: 'keeper', mode: 'linear', rows: keeperRates.map(([id, w]) => [id, w / 10]) },
 ]
 function validateSettings({ custom = [], active = {}, autoUpdate = false } = {}) {
   const invalid = () => { throw Error('评分设置无效，请检查模板和权重。') }
   if (!Array.isArray(custom) || custom.length > 200 || typeof autoUpdate !== 'boolean') invalid()
   const models = new Map(defaults.map(m => [m.id, m]))
-  const list = custom.map(({ id, name, scope, mode, rows }) => {
+  const list = custom.map(({ id, name, scope, mode, rows, weakFoot }) => {
     if (typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(id) || models.has(id) ||
         !['field', 'keeper'].includes(scope) || !['curve', 'linear'].includes(mode) ||
         (mode === 'curve' && scope !== 'field') || !Array.isArray(rows) || !rows.length || rows.length > names.length) invalid()
@@ -79,7 +131,7 @@ function validateSettings({ custom = [], active = {}, autoUpdate = false } = {})
       seen.add(i)
       if (mode === 'linear') return [i, w]
       // v1.2.0 stored only the multiplier. Missing segments inherit the original curve.
-      const deltas = gains === undefined ? curves.find(c => c.id === i).deltas : gains
+      const deltas = gains === undefined ? legacy.find(row => row[0] === i).slice(2) : gains
       if (!Array.isArray(deltas) || deltas.length !== knots.length - 1 ||
           deltas.some(n => !Number.isFinite(n) || Math.abs(n) > 100 || !Number.isInteger(n * 10))) invalid()
       return [i, w, [...deltas]]
@@ -87,6 +139,7 @@ function validateSettings({ custom = [], active = {}, autoUpdate = false } = {})
     if (mode === 'curve' && !entries.some(([, , d]) => d.some(n => n !== 0)))
       throw Error('请至少保留一项非零区间增益。')
     const template = { id, name: name.trim(), scope, mode, rows: entries }
+    if (mode === 'curve' && weakFoot === true) template.weakFoot = true
     models.set(id, template)
     return template
   })
@@ -121,26 +174,34 @@ function compile(settings = {}) {
           strengthSum: total / 10, weightedMean: sum / total, rows }
       }
     }
-    const scaled = model.rows.map(([id, multiplier, deltas]) => {
-      const base = curves.find(c => c.id === id)
-      return { ...curve(id, base.referenceTotal, deltas.map(n => n * multiplier)), multiplier }
-    })
-    return (attrs, detail) => {
+    const scaled = model.rows.map(([id, multiplier, deltas]) => ({
+      ...curve(id, deltas.map(n => n * multiplier)), multiplier,
+      weakFoot: id === 24 && !!model.weakFoot,
+    }))
+    return (attrs, detail, total) => {
+      if (info.builtin && !detail && total != null)
+        return { ...info, score: Math.round(total * 1000 / rawMax) / 10, used: scaled.length, rows: [] }
       let sum = 0, max = 0, used = 0
       const rows = []
       for (const c of scaled) {
-        const level = attrs[c.id]
+        const level = c.weakFoot ? footLevel(attrs) : attrs[c.id]
         if (!level) continue
         sum += c.values[level] - c.low
         max += c.high - c.low
         used++
         if (detail) rows.push({ ...c, level, gain: c.values[level], points: c.values[level] - c.low })
       }
-      if (detail) for (const r of rows) r.points *= 100 / max
+      if (detail && max) for (const r of rows) r.points *= 100 / max
+      if (info.builtin && total != null) sum = total
       return { ...info, score: max ? Math.round((sum * 1000) / max) / 10 : null, used, rows }
     }
   }
   const field = build('field'), keeper = build('keeper')
-  return (attrs, detail = false, best) => (best === 0 ? keeper : field)(attrs, detail)
+  return (attrs, detail = false, best) => {
+    if (best === 0) return { ...keeper(attrs, detail), rawScore: null }
+    const total = worksheet(attrs)
+    const rawScore = total == null ? null : Math.round(total * 100) / 100
+    return { ...field(attrs, detail, total), rawScore }
+  }
 }
-module.exports = { rate: compile(), compile, defaults, validateSettings, curves, keeperIds, knots }
+module.exports = { rate: compile(), compile, defaults, validateSettings, curves, keeperIds, knots, rawMax }

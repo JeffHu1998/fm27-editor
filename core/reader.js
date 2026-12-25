@@ -320,7 +320,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
     const uid = u(b, q + 4),
       value = u(b, p + 54)
     if (!club && !contract.team && value === 0) contract.status = '疑似自由身'
-    const { score, used } = scoring(attrs, false, best)
+    const { score, rawScore, used } = scoring(attrs, false, best)
     players.push({
       name,
       firstName: person.firstName,
@@ -356,6 +356,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
       asking: contract.asking,
       offerDate: contract.offerDate,
       score,
+      rawScore,
       used,
       search: null,
       english: '', englishSearch: '',

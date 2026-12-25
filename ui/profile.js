@@ -1,5 +1,7 @@
 'use strict'
 const $ = (id) => document.getElementById(id)
+// Wing-backs follow the full-backs in the UI. Keep FM's original position IDs.
+const positionOrder = [0, 1, 2, 3, 4, 13, 14, 5, 6, 7, 8, 9, 10, 11, 12]
 const esc = (x) =>
   String(x ?? '').replace(
     /[&<>"']/g,
@@ -102,18 +104,23 @@ function breakdown(p, raw = false) {
   const fmt = (n) => (n > 0 ? '+' : '') + n.toFixed(1)
   const headings = ['1–4', '4–8', '8–12', '12–16', '16–20']
   const rows = p.rating.rows.map((r) => {
-    const title = `${schema.names[r.id]} ${r.level}　倍率 ${r.multiplier}　当前累计 ${fmt(r.gain)} 个百分点　20 级累计 ${fmt(r.values[20])} 个百分点　图中总强度仅供对照 ${fmt(r.referenceTotal)} 个百分点`
+    const name = r.weakFoot ? '弱势脚' : schema.names[r.id]
+    const feet = r.weakFoot ? `（左脚 ${p.attrs[24]}，右脚 ${p.attrs[25]}）` : ''
+    const title = `${name} ${r.level}${feet}　倍率 ${r.multiplier}　当前累计 ${r.gain.toFixed(2)}　20 级累计 ${r.values[20].toFixed(2)}`
     const cells = r.deltas.map(
       (d, j) =>
         `<span class="${d < 0 ? 'neg' : 'pos'} ${j === Math.max(0, Math.ceil(r.level / 4) - 1) ? 'current' : ''}">${fmt(d)}</span>`,
     )
-    return `<div class="curve" title="${title}"><label>${schema.names[r.id]} ${r.level}</label>${cells.join('')}<b>${r.points.toFixed(2)}</b></div>`
+    return `<div class="curve" title="${title}"><label>${name} ${r.level}</label>${cells.join('')}<b>${(p.rating.builtin ? r.gain : r.points).toFixed(2)}</b></div>`
   })
-  return `<div class="note">${esc(p.rating.template)} <b>${p.score.toFixed(1)} / 100</b>　已计入 ${p.rating.used} 项属性<br>按属性强势区间表逐段累加原始正负增益。档内按等级线性插值，再按理论最低和最高贡献折算为百分制。</div>
+  const rule = p.rating.builtin
+    ? `外场原分 <b>${p.rawScore.toFixed(2)} / 374.5</b> · v20261225<br>23 项属性分段累加，弱势脚取左右脚较低值。原分除以满分，再乘 100 得到综合评分。`
+    : `已计入 ${p.rating.used} 项属性。按各项曲线最低点归零，负增益保留，按理论得分范围折算为百分制。`
+  return `<div class="note">${esc(p.rating.template)} <b>${p.score.toFixed(1)} / 100</b><br>${rule}</div>
    <div class="curveHeader"><strong>区间增益（百分点）</strong></div>
-   <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>得分</b></div>
+   <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>${p.rating.builtin ? '原分' : '得分'}</b></div>
    ${rows.join('')}
-   <p class="explain">得分按各项曲线最低点归零。负增益保留，属性上升可能降低评分。单项展示经过四舍五入，合计以未舍入值计算。评分不代表实际胜率。</p>`
+   <p class="explain">单项展示经过四舍五入，合计以未舍入值计算。评分不代表实际胜率。</p>`
 }
 function tabContent(p) {
   if (tab === 4) return acquisition(p)
@@ -128,8 +135,8 @@ function tabContent(p) {
   if (tab === 1) return breakdown(p)
   if (tab === 2)
     return (
-      '<div class="note">位置熟练度为 1–20。列表显示最高熟练度位置，具体位置包含熟练度达到 15 的所有位置，“排除门将”按主位置筛选。</div>' +
-      schema.positions.map((n, i) => stat(n, p.pos[i])).join('')
+      '<div class="note">位置熟练度为 1–20。门将与外场球员按主位置分开筛选。列表显示最熟练的位置，具体外场位置需达到 15。</div>' +
+      positionOrder.map(i => stat(schema.positions[i], p.pos[i])).join('')
     )
   return (
     Object.entries({
@@ -167,7 +174,7 @@ function playerTitle(p) {
 function renderProfile(p) {
   $('profile').innerHTML = `<div class="hero">
     <div class="heroTop">${shirt(p)}<div class="playerName"><h2 title="${esc(p.full)}">${esc(p.name)}</h2>${englishLabel(p)}<p>${p.loanedOut ? '外租至 ' : ''}${esc(p.club || '未关联俱乐部')}　·　${esc(p.nation)}</p></div>
-    <div class="heroRating">${p.score.toFixed(1)}<small>${p.rating.goalkeeper ? '门将评分' : '综合评分'}</small></div></div>
+    <div class="heroRating">${p.score.toFixed(1)}<small>${p.rating.goalkeeper ? '门将评分' : '综合评分'}</small>${p.rawScore == null ? '' : `<small title="内置外场权重 v20261225，满分 374.5，不随自定义模板变化">原分 ${p.rawScore.toFixed(2)}</small>`}</div></div>
     <div class="heroBottom"><span>${schema.positions[p.best]}　·　${p.age} 岁　·　${p.height} cm</span><button id="edit">${icon('pen')}${p.changed ? '继续编辑' : '编辑球员'}</button></div></div>
     <div class="metrics">${[
       ['当前能力', p.ca],

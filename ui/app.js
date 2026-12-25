@@ -23,6 +23,7 @@ const defaults = () => ({
 let query = defaults()
 const fields = {
   score: '综合评分',
+  rawScore: '外场原分 (374.5)',
   ...dealFields,
   bargain: '身价性价比',
   ca: '当前能力 CA',
@@ -154,7 +155,8 @@ async function changePool(pool, pick = false) {
 }
 async function reset() {
   if ($('candidateList').options.length) $('candidateList').selectedIndex = 0
-  $('position').value = $('gender').value = $('text').value = $('age').value = ''
+  $('position').value = 'outfield'
+  $('gender').value = $('text').value = $('age').value = ''
   query = defaults()
   await refresh()
 }
@@ -255,7 +257,7 @@ function renderList(result) {
         (p) => `<tr data-id="${p.eid}">
    <td title="${playerTitle(p)}"><b>${p.changed ? '✎ ' : ''}${esc(p.name)}</b>${englishLabel(p)}<small>${p.loanedOut ? '<em>外租</em>' : ''}${esc(p.nation)}</small></td>
    <td>${p.age}</td><td>${schema.positions[p.best]}</td><td title="${esc(p.club)}">${esc(p.club || '—')}</td>
-   <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra) : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : p.extra) : valuation(p.value)}</td>
+   <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra ?? '—') : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : extra === 'rawScore' ? asIndex(p.rawScore) : p.extra) : valuation(p.value)}</td>
    <td><span class="rank ${p.score < 60 ? 'mid' : ''}">${p.score.toFixed(1)}</span></td>
    <td class="bargain ${p.bargain >= 90 ? 'high' : ''}" title="${bargainDetail(p)}">${bargainText(p)}</td></tr>`,
       )
@@ -341,6 +343,7 @@ function addRange({ key = 'value', min = null, max = null } = {}) {
       input.type = date ? 'date' : 'number'
       input.min = date ? '1900-01-01' : k === 'daysLeft' ? '-3660' : '0'
       if (['bargain', 'transferIndex', 'costIndex', 'score'].includes(k)) input.max = '100'
+      else if (k === 'rawScore') input.max = '374.5'
       else input.removeAttribute('max')
     }
   }
@@ -364,7 +367,7 @@ function filterDialog() {
   if (query.ranges.length) query.ranges.forEach(addRange)
   else
     (view === 'players'
-      ? ['value', 'bargain', 'score', 'ca', 'pa', 'a38']
+      ? ['value', 'bargain', 'score', 'rawScore', 'ca', 'pa', 'a38']
       : view === 'contracts'
         ? ['expiry', 'asking', 'release', 'wage', 'score']
         : ['fee', 'transferIndex', 'cost', 'costIndex', 'score']
@@ -422,7 +425,8 @@ function editDialog(target) {
   const person = target
   $('restore').disabled = !target.changed
   $('editTitle').textContent = '编辑 · ' + person.name
-  $('scorePreview').textContent = `评分 ${person.score.toFixed(1)}　性价比 ${bargainText(person)}`
+  const raw = p => p.rawScore == null ? '' : '　原分 ' + p.rawScore.toFixed(2)
+  $('scorePreview').textContent = `评分 ${person.score.toFixed(1)}${raw(person)}　性价比 ${bargainText(person)}`
   let version = 0
   $('editFields').oninput = async () => {
     const seq = ++version
@@ -440,7 +444,7 @@ function editDialog(target) {
     const next = await call('preview', { id: person.eid, attrs: levels, value })
     if (seq === version)
       $('scorePreview').textContent =
-        `评分 ${person.score.toFixed(1)} → ${next.score.toFixed(1)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
+        `评分 ${person.score.toFixed(1)} → ${next.score.toFixed(1)}${raw(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
   }
   $('editFields').innerHTML =
     `<p class="note">属性范围 1–20。应用后会重新评分，点击“另存副本”才会生成新的 .fm 文件。写档功能为实验性，尚未验证游戏内载入。</p>
@@ -472,9 +476,10 @@ async function init() {
   schema = await call('init')
   schema.names.forEach((n, i) => (fields['a' + i] = n))
   document.querySelectorAll('[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)))
-  $('position').innerHTML =
-    '<option value="">全部位置</option><option value="outfield">排除门将</option>' +
-    schema.positions.map((n, i) => `<option value="${i}">${n}</option>`).join('')
+  $('position').replaceChildren(
+    new Option('全部位置(排除门将)', 'outfield'),
+    ...positionOrder.map(i => new Option(schema.positions[i], String(i))),
+  )
   $('open').onclick = () => openFile()
   $('showIntake').onclick = () => openIntake(meta)
   for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
@@ -518,7 +523,7 @@ async function init() {
       tab = view === 'players' ? 0 : 4
       const visible =
         view === 'players'
-          ? ['score', 'age', 'ca', 'pa', 'value', 'bargain']
+          ? ['score', 'rawScore', 'age', 'ca', 'pa', 'value', 'bargain']
           : view === 'contracts'
             ? contractColumns
             : dealColumns

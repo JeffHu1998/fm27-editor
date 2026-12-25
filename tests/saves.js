@@ -137,6 +137,7 @@ function verify(file, roundtrip) {
     players.every(
       (p) =>
         p.used === (p.best === 0 ? 10 : 34) &&
+        (p.best === 0 ? p.rawScore === null : Number.isFinite(p.rawScore) && p.rawScore >= 0 && p.rawScore <= 374.5) &&
         p.score >= 0 &&
         p.score <= 100 &&
         p.attrs.every((v) => v > 0 && v <= 20),
@@ -197,6 +198,7 @@ function verify(file, roundtrip) {
     assert.equal(after.attrs[38], values.a38)
     assert.equal(after.attrs[57], values.a57)
     assert.equal(after.score, roster.detail(player.eid).score)
+    assert.equal(after.rawScore, roster.detail(player.eid).rawScore)
     for (const key of ['uid', 'gender', 'name', 'clubUid', 'owner', 'expiry', 'release', 'asking', 'status', 'wage', 'storedAsk'])
       assert.equal(after[key], player[key])
     assert.ok(fs.readFileSync(path.join(dir, file)).equals(raw))

@@ -5,6 +5,24 @@ const { keeperIds, rate } = require('../core/ratings')
 const { names } = require('../core/schema')
 const { Roster } = require('../core/roster')
 
+test('position filters separate rating groups even for players proficient in both', () => {
+  const players = [0, 13, 14].map((best, i) => {
+    const pos = Array(15).fill(1)
+    pos[0] = 16
+    pos[4] = 15
+    pos[13] = 14
+    pos[best] = 20
+    return { eid: i + 1, best, pos, score: 70, value: 1000 }
+  })
+  const roster = new Roster(players)
+  const matching = position => roster.query({ position }).rows.map(p => p.eid)
+  assert.deepEqual(matching('outfield'), [2, 3])
+  assert.deepEqual(matching('0'), [1])
+  assert.deepEqual(matching('4'), [2, 3])
+  assert.deepEqual(matching('13'), [2])
+  assert.deepEqual(matching('14'), [3])
+})
+
 // Independently transcribed from the image's Δ column (tenths of a point).
 const strengths = [116, 100, 41, 39, 36, 24, 24, 23, 22, 22]
 test('GK: all ten printed strengths are proportional and strictly increasing at every level', () => {

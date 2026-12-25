@@ -8,6 +8,7 @@ function initSettings() {
   const rows = () => [...$('weights').children]
   const field = schema.defaults.find(m => m.id === 'field')
   const isCurve = () => model.mode === 'curve'
+  const label = i => model.weakFoot && i === 24 ? '弱势脚' : schema.names[i]
   const weight = el => el.querySelector('.weight').valueAsNumber
   const entries = () => rows().map(el => {
     const row = [+el.dataset.id, weight(el)]
@@ -16,8 +17,11 @@ function initSettings() {
   }).filter(([, w]) => w > 0)
   function filterWeights() {
     const term = $('findWeight').value.trim()
-    for (const el of rows()) el.hidden = !schema.names[el.dataset.id].includes(term) ||
-      ($('onlyUsed').checked && !weight(el))
+    for (const el of rows()) {
+      const id = +el.dataset.id
+      const text = model.weakFoot && id === 24 ? '弱势脚 左脚 右脚' : label(id)
+      el.hidden = !text.includes(term) || ($('onlyUsed').checked && !weight(el))
+    }
   }
   function chart() {
     const items = entries()
@@ -37,9 +41,11 @@ function initSettings() {
       for (const input of el.querySelectorAll('.gain'))
         input.classList.toggle('negative', input.valueAsNumber < 0)
     }
-    $('modelStats').textContent = total
-      ? items.length + ' 项属性　·　' + (isCurve() ? items.length * 5 + ' 个区间增益' : '权值合计 ' + total.toFixed(1))
-      : isCurve() ? '请保留非零的区间增益和倍率' : '请至少设置一项正权值'
+    $('modelStats').textContent = isCurve() && builtIn()
+      ? items.length + ' 项属性　·　' + [...shares.values()].filter(Boolean).length + ' 项计分　·　满分 ' + total.toFixed(1)
+      : total
+        ? items.length + ' 项属性　·　' + (isCurve() ? items.length * 5 + ' 个区间增益' : '权值合计 ' + total.toFixed(1))
+        : isCurve() ? '请保留非零的区间增益和倍率' : '请至少设置一项正权值'
     $('applyModel').disabled = !total || saving
   }
   function renderWeights() {
@@ -49,7 +55,7 @@ function initSettings() {
     $('curveColumns').hidden = !curve
     $('modelHelp').textContent = curve
       ? builtIn()
-        ? '内置球员评分 · 各等级区间的胜率增益（百分点）。保留正负变化，按等级插值。复制后可编辑。'
+        ? '外场权重 v20261225 · 分段线性累加，弱势脚取左右脚较低值。复制后可编辑。'
         : '每段增益可填 −100 到 100，倍率为 0 可停用该属性。满分占比按曲线最高与最低贡献之差计算。'
       : (builtIn() ? '内置模板只读，复制后可调整。' : '输入 0 可停用，支持 0–100，至多一位小数。') +
         '按权值分配占比，等级加权平均 × 5 得到评分。'
@@ -59,7 +65,7 @@ function initSettings() {
     const number = (name, cls, n) =>
       `<input class="${cls}" aria-label="${name}" type="number" min="${cls === 'gain' ? -100 : 0}" max="100" step="0.1" required value="${n}" ${builtIn() ? 'readonly tabindex="-1"' : ''}>`
     $('weights').innerHTML = ids.filter(i => !builtIn() || values.has(i)).map(i => {
-      const name = schema.names[i]
+      const name = label(i)
       const [, w = 0, gains] = values.get(i) || []
       const control = number(name + (curve ? '倍率' : '权值'), 'weight', w)
       if (!curve) return `<label data-id="${i}"><span>${name}</span><i></i><small></small>${control}</label>`
@@ -121,7 +127,8 @@ function initSettings() {
     let name = base, n = 1
     while (models().some(m => m.name === name)) name = base + ' ' + ++n
     const source = copy ? model : !linear && scope === 'field' ? field : null
-    show(scope, { id: crypto.randomUUID(), scope, name, mode: source?.mode ?? 'linear', rows: source?.rows ?? [] })
+    show(scope, { id: crypto.randomUUID(), scope, name, mode: source?.mode ?? 'linear',
+      weakFoot: source?.weakFoot, rows: source?.rows ?? [] })
     $('modelName').select()
   }
   $('newModel').onclick = () => create(false)

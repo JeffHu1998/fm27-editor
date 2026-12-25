@@ -17,7 +17,7 @@ test('62 named attributes, each shown once', () => {
     names.map((x, i) => i),
   )
 })
-test('all 170 signed gains accumulate unchanged at every level', () => {
+test('v20261225 accumulates all 170 gains at every level', () => {
   assert.equal(new Set(curves.map((c) => c.id)).size, 34)
   assert.deepEqual(knots, [1, 4, 8, 12, 16, 20])
   for (const c of curves) {
@@ -34,23 +34,42 @@ test('all 170 signed gains accumulate unchanged at every level', () => {
     }
   }
   const pace = curves.find((c) => c.id === 38)
-  assert.equal(pace.values[10].toFixed(1), '25.4')
-  assert.equal(pace.values[14].toFixed(1), '35.8')
-  assert.equal(pace.values[20].toFixed(1), '48.1')
-  const technique = curves.find((c) => c.id === 23)
-  assert.deepEqual(knots.map((k) => Number(technique.values[k].toFixed(1))), [0, -1.6, 2.3, -1.4, -2.1, -0.2])
-  assert.ok(curves.find((c) => c.id === 36).values[16] > curves.find((c) => c.id === 36).values[20])
-  assert.equal(curves.find((c) => c.id === 57).values[20].toFixed(1), '20.5')
-  assert.equal(curves.find((c) => c.id === 26).values[20].toFixed(1), '-4.6')
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 20].map(n => pace.values[n]),
+    [0, 16/3, 32/3, 16, 19.5, 23, 33, 36, 39, 42, 63])
+  assert.equal(curves.filter(c => c.high > 0).length, 23)
+  assert.deepEqual(curves.filter(c => !c.high).map(c => c.id), [28, 7, 5, 23, 20, 6, 43, 45, 26, 9, 0])
+  assert.deepEqual(knots.map(n => rate(Array(62).fill(n)).rawScore), [0, 126, 206, 270.5, 325, 374.5])
+  assert.equal(curves.find(c => c.id === 57).values[4], 18.5)
+})
+test('weak foot is symmetric, score is rounded once and keepers have no worksheet score', () => {
+  const a = Array(62).fill(1)
+  a[24] = 20
+  a[25] = 8
+  a[38] = 2
+  assert.equal(rate(a).rawScore, 8.83)
+  const r = rate(a, true)
+  assert.equal(r.rows.find(row => row.weakFoot).level, 8)
+  assert.equal(r.score, 2.4)
+  a[24] = 8
+  a[25] = 20
+  assert.deepEqual(rate(a, true), r)
+  a[25] = 8
+  assert.equal(rate(a).rawScore, r.rawScore)
+  assert.equal(rate(a, true, 0).rawScore, null)
+  a.fill(1)
+  a[38] = 2
+  a[34] = 2
+  assert.equal(rate(a).rawScore, 9.67)
 })
 test('theoretical extrema, contribution sum and non-model attributes', () => {
   for (const extreme of ['high', 'low']) {
     const a = Array(62).fill(10)
     for (const c of curves) a[c.id] = c.values.indexOf(c[extreme])
+    a[25] = 20
     const r = rate(a, true)
     assert.equal(r.score, extreme === 'high' ? 100 : 0)
     assert.ok(Math.abs(r.rows.reduce((n, c) => n + c.points, 0) - r.score) < 1e-8)
-    a[25] = 20
+    a[40] = 20
     assert.equal(rate(a).score, r.score)
   }
 })
@@ -73,11 +92,31 @@ function sample() {
         gender: id === 2 ? 'male' : 'female',
         value: id === 2 ? null : 100000 * id,
         score: rate(attrs).score,
+        rawScore: rate(attrs).rawScore,
       }
     }),
     Buffer.alloc(400),
   )
 }
+test('worksheet sorting and filters use updated raw scores after edits, rescore and reset', () => {
+  const roster = sample()
+  const before = roster.detail(3)
+  const q = { sort: 'rawScore', ranges: [{ key: 'rawScore', min: before.rawScore }] }
+  assert.deepEqual(roster.query(q).rows.map(p => p.eid), [3])
+  const attrs = [...before.attrs]
+  attrs[25] = 1
+  const preview = roster.preview({ id: 3, attrs, value: before.value })
+  const edited = roster.edit({ id: 3, values: { a25: 1 } })
+  assert.equal(edited.rawScore, preview.rawScore)
+  assert.ok(edited.rawScore < before.rawScore)
+  assert.equal(roster.query(q).count, 0)
+  roster.rescore({ custom: [{ id: 'other', scope: 'field', mode: 'linear', name: '试用', rows: [[25, 1]] }],
+    active: { field: 'other' } })
+  assert.equal(roster.detail(3).score, 5)
+  assert.equal(roster.detail(3).rawScore, edited.rawScore)
+  assert.equal(roster.edit({ id: 3, values: {} }).rawScore, before.rawScore)
+  assert.equal(roster.query(q).count, 1)
+})
 test('FM27 gender ignores unrelated person flags and adjacent bytes', () => {
   const bytes = Buffer.alloc(24, 0xff)
   for (const flags of [0, 2, 0x42, 0xef]) {

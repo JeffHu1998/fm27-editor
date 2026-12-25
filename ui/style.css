@@ -312,6 +312,10 @@ kbd {
   height: 40px;
   padding: 0 8px;
 }
+#position {
+  max-width: none;
+  flex-shrink: 0;
+}
 .toolbar button {
   height: 40px;
 }

@@ -57,7 +57,7 @@ test('rescore retains edits, pools and manual costs while resetting baselines to
   const r = roster(), base = roster()
   r.setPool('team', r.players.slice(0, 2))
   assert.deepEqual(r.query({ position: 'outfield' }).rows.map(x => x.eid).sort(), [2, 3])
-  assert.equal(r.query({ position: '1' }).count, 3)
+  assert.equal(r.query({ position: '1' }).count, 2)
   const values = { a1: 20, a61: 5, value: 0 }
   r.edit({ id: 2, values })
   r.plan({ id: 2, values: { fee: 4000, signing: 60 } })
@@ -89,20 +89,25 @@ test('out-of-range original prices and unedited fractional attribute bytes survi
   assert.throws(() => r.patched())
 })
 
-test('field template exposes all 170 original gains, also for legacy copies', () => {
+test('v20261225 copies use weak foot while legacy copies keep their original gains and left foot', () => {
   const { curves } = require('../core/ratings')
   const field = defaults.find(m => m.id === 'field')
   assert.equal(field.rows.length, 34)
-  assert.deepEqual(field.rows[0], [38, 1, [9.2, 9.9, 12.6, 8.2, 8.2]])
+  assert.deepEqual(field.rows[0], [38, 1, [16, 14, 12, 11, 10]])
   assert.deepEqual(field.rows, curves.map(c => [c.id, 1, c.deltas]))
   const legacy = { ...model, mode: 'curve', rows: field.rows.map(([i, w]) => [i, w]) }
-  assert.deepEqual(validateSettings({ custom: [legacy] }).custom[0].rows, field.rows)
+  const saved = validateSettings({ custom: [legacy] }).custom[0]
+  assert.deepEqual(saved.rows[0], [38, 1, [9.2, 9.9, 12.6, 8.2, 8.2]])
   const attrs = new Uint8Array(62).fill(10)
+  attrs[25] = 1
+  const old = compile({ ...config, custom: [saved] })
+  assert.equal(old(attrs, true).rows.find(r => r.id === 24).level, 10)
+  assert.equal(rate(attrs, true).rows.find(r => r.id === 24).level, 1)
   const next = compile({ ...config, custom: [legacy] })
   for (const c of curves) {
     for (let n = 1; n <= 20; n++) {
       attrs[c.id] = n
-      assert.equal(next(attrs, false, 12).score, rate(attrs, false, 12).score)
+      assert.equal(next(attrs, false, 12).score, old(attrs, false, 12).score)
     }
   }
 })
@@ -114,7 +119,7 @@ test('field copies use their own five signed gains and leave the original untouc
   attrs[38] = 12
   assert.equal(copied(attrs, true, 12).score, 50)
   assert.deepEqual(copied(attrs, true, 12).rows[0].deltas, [-6, 2, 2, 2, 2])
-  assert.deepEqual(rate(attrs, true, 12).rows[0].deltas, [9.2, 9.9, 12.6, 8.2, 8.2])
+  assert.deepEqual(rate(attrs, true, 12).rows[0].deltas, [16, 14, 12, 11, 10])
   for (const gains of [[], [0,0,0,0,0], [100.1,0,0,0,0], [null,1,2,3,4], [1,2,3,4,5.15]])
     assert.throws(() => compile({ ...config, custom: [{ ...custom, rows: [[38, 1, gains]] }] }))
 })
