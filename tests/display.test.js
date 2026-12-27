@@ -87,7 +87,7 @@ test('display and inclusive price and wage filters agree, preserving untouched i
   assert.equal(ui.storedLimit('expiry', '2027-01-01'), '2027-01-01')
   assert.equal(ui.exact(1000000), '€1,250,000')
   assert.equal(ui.money(1000000), '€125万')
-  assert.equal(ui.valuation(300000000), '占位值')
+  assert.equal(ui.valuation(300000000), '待确认')
   assert.equal(ui.localAmount(null), null)
 })
 test('old settings default to raw outfield scores, keepers use percentages and the choice persists', t => {

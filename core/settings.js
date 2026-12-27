@@ -9,7 +9,7 @@ function readSettings(file) {
     return validateSettings(JSON.parse(fs.readFileSync(file, 'utf8')))
   } catch (err) {
     if (err.code === 'ENOENT') return validateSettings()
-    throw Error('无法读取评分设置，已使用默认值。原文件保留在 ' + file)
+    throw Error('已使用默认设置。原文件保留在 ' + file)
   }
 }
 function writeSettings(file, settings) {

@@ -9,8 +9,8 @@ function currencyLabels() {
   const { name, fallback } = meta.currency
   for (const key of priceKeys) fields[key] = titles[key] + ' (万' + name + ')'
   fields.wage = '周薪 (' + name + ')'
-  $('priceUnits').textContent = '价格按万' + name + '筛选，周薪按' + name + '。'
-  return fallback ? '未识别游戏币种或存档汇率，使用英镑原值' : '游戏币种 · ' + name
+  $('priceUnits').textContent = '价格单位为万' + name + '，周薪单位为' + name + '。'
+  return fallback ? '未找到币种或汇率，按英镑显示' : '游戏币种 · ' + name
 }
 
 // Keep comparisons, budgets and save data in the original units. Round only
@@ -38,5 +38,5 @@ function money(value) {
       ? +(v / 1e4).toFixed(v >= 1e6 ? 0 : 1) + '万'
       : num(v))
 }
-const exact = v => v == null ? '未读取' : meta.currency.symbol + num(localAmount(v))
-const valuation = v => v === 300000000 ? '占位值' : money(v)
+const exact = v => v == null ? '未知' : meta.currency.symbol + num(localAmount(v))
+const valuation = v => v === 300000000 ? '待确认' : money(v)

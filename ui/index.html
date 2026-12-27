@@ -19,7 +19,7 @@
         </svg>
       </div>
       <strong>球探工作台</strong><b class="version">FM27</b>
-      <div class="file" id="file">尚未打开存档</div>
+      <div class="file" id="file">未读档</div>
       <button id="templates">评分模板</button>
       <button id="updates">版本更新</button>
       <button id="open" class="primary"><i data-icon="folder"></i>读取存档</button>
@@ -28,15 +28,15 @@
     <main>
       <section id="database">
         <div class="title">
-          <h1>球员数据库</h1>
+          <h1>球员列表</h1>
           <span id="total"></span>
           <nav id="views" aria-label="列表视图">
             <button data-view="players" class="active">能力</button>
             <button data-view="contracts">合同</button>
             <button data-view="deals">引援</button>
           </nav>
-          <select id="scoreMode" aria-label="评分显示" title="外场原分按内置权重计算，百分比使用当前评分模板。门将始终使用百分制。">
-            <option value="rawScore">外场原分</option>
+          <select id="scoreMode" aria-label="评分格式" title="分数按默认模板计算，满分 374.5。百分比使用当前模板。门将只显示百分比。">
+            <option value="rawScore">分数</option>
             <option value="score">百分比</option>
           </select>
           <span class="spacer"></span><button class="quiet" id="edited" hidden></button
@@ -53,7 +53,7 @@
           <button id="chooseList" class="quiet" title="选择一份或多份 FM27 引援名单"><i data-icon="folder"></i>选择名单</button>
         </nav>
         <div id="candidatePicker" hidden>
-          <label for="candidateList">存档候选名单</label>
+          <label for="candidateList">分组</label>
           <select id="candidateList"></select>
           <span id="candidateCount"></span>
           <button id="exitCandidates" class="quiet" aria-label="退出候选名单" title="返回全部球员">×</button>
@@ -64,7 +64,7 @@
             ><input
               type="search"
               id="text"
-              placeholder="姓名/球队/国籍/ID"
+              placeholder="姓名、球队、国籍或 ID"
               aria-label="搜索中英文名、俱乐部、国籍或 ID"
               title="搜索中英文名、俱乐部、国籍或 ID"
               autocomplete="off"
@@ -101,7 +101,7 @@
             ><input
               id="jump"
               title="输入页码并按回车跳转"
-              aria-label="跳转到页"
+              aria-label="页码"
               inputmode="numeric"
               disabled
             /><span id="page"></span><button id="next" aria-label="下一页" disabled>›</button>
@@ -115,15 +115,15 @@
         <div class="dialogTitle">
           <h2 id="templateTitle">评分模板</h2>
           <div id="scopeTabs">
-            <button type="button" data-scope="field">全部位置（除门将外）</button>
+            <button type="button" data-scope="field">非门将</button>
             <button type="button" data-scope="keeper">门将</button>
           </div>
           <button type="button" id="closeTemplate" class="quiet" aria-label="关闭">×</button>
         </div>
         <div class="modelControls">
           <select id="modelList" aria-label="选择模板"></select>
-          <button type="button" id="newModel">＋ 新建</button>
-          <button type="button" id="newLinear">新建线性模板</button>
+          <button type="button" id="newModel">新建分段模板</button>
+          <button type="button" id="newLinear">新建加权模板</button>
           <button type="button" id="cloneModel">复制</button>
           <button type="button" id="removeModel">删除</button>
         </div>
@@ -135,7 +135,7 @@
         <p id="modelHelp"></p>
         <div id="curveColumns" hidden>
           <span>属性</span><span>1–4</span><span>4–8</span><span>8–12</span><span>12–16</span><span>16–20</span>
-          <span class="multiplier">倍率</span><span title="该属性最大可能得分占总分的比例">满分占比</span>
+          <span class="multiplier">倍率</span><span title="该属性最多能贡献的分数占满分的比例">满分占比</span>
         </div>
         <div class="body" id="weights"></div>
         <div class="actions">
@@ -150,7 +150,7 @@
       <div class="dialogTitle"><h2 id="updateTitle"></h2><button class="close quiet" aria-label="关闭">×</button></div>
       <div class="body">
         <label><input type="checkbox" id="autoUpdate"> 启动时自动检查、下载并解压新版</label>
-        <p class="explain">默认关闭。仅连接 GitHub 检查版本和下载便携包，不上传存档。校验 SHA-256 后在当前文件夹旁解压，旧版和当前会话保留。请从新文件夹启动新版。</p>
+        <p class="explain">更新包来自 GitHub，不上传存档。校验后解压到新文件夹，请从那里启动新版。旧版和未保存的修改不受影响。</p>
         <p id="updateStatus" role="status"></p>
       </div>
       <div class="actions"><button id="releasePage">GitHub 发布页</button>
@@ -171,35 +171,34 @@
             <label
               >转会状态<select name="transfer">
                 <option value="">全部状态</option>
-                <option value="listed">出售挂牌</option>
+                <option value="listed">挂牌出售</option>
                 <option value="loanListed">可租借</option>
                 <option value="onLoan">租借中</option>
                 <option value="ending">180 天内到期</option>
                 <option value="unlisted">未挂牌</option>
                 <option value="free">疑似自由身</option>
-                <option value="unknown">状态未知或待核</option>
+                <option value="unknown">状态不明</option>
               </select></label
             >
             <label
               >价格与预算<select name="pricing">
                 <option value="">全部来源</option>
                 <option value="hasAsk">有挂牌参考价</option>
-                <option value="hasRelease">有普通解约金</option>
-                <option value="hasStored">有独立金额记录</option>
+                <option value="hasRelease">有解约金</option>
+                <option value="hasStored">有其他金额记录</option>
                 <option value="挂牌参考">按挂牌参考价估算</option>
                 <option value="解约金">按解约金估算</option>
                 <option value="身价估算">按身价估算</option>
                 <option value="待确认">转会费待确认</option>
-                <option value="plans">已设置手动预算</option>
+                <option value="plans">已填预算</option>
               </select></label
             >
           </div>
-          <div class="divider">数值范围 <small>同时满足全部条件，留空表示不限</small></div>
+          <div class="divider">数值范围 <small>须满足所有条件，留空不限</small></div>
           <div id="conditions"></div>
           <button type="button" id="add">＋ 添加条件</button>
           <p class="explain marketHelp">
-            <span id="priceUnits"></span>转会性价比仅比较转会费，综合性价比按三年引援成本比较。最低填 90
-            可找出约前 10%。未知值不参与范围筛选。
+            <span id="priceUnits"></span>转会性价比只看转会费，综合性价比按三年成本计算。最低填 90 可筛出约前 10%。
           </p>
           <div class="divider">结果排序</div>
           <div class="pair">
@@ -233,7 +232,7 @@
       <div>
         <div class="spinner"></div>
         <strong id="busyText"></strong>
-        <p>原存档始终保持不变</p>
+        <p>不会覆盖原存档</p>
       </div>
     </div>
     <dialog id="intake" aria-labelledby="intakeTitle">
@@ -253,7 +252,7 @@
         </div>
         <div class="intakeScroll" id="intakeDetail"></div>
       </div>
-      <p class="explain" id="intakeHelp">只读预览 · CA、意志力、大赛发挥等数值可能变化。球员报到后请在「全梯队」中查看最新数据。</p>
+      <p class="explain" id="intakeHelp">仅供预览。报到后，能力和属性可能变化，请在「全梯队」查看。</p>
     </dialog>
     <dialog id="notice">
       <h2 id="noticeTitle"></h2>

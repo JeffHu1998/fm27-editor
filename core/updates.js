@@ -11,7 +11,7 @@ const api = 'https://api.github.com/repos/' + repo + '/releases/latest'
 const stable = /^v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/
 function candidate(data, current) {
   const tag = data.tag_name
-  if (data.draft || data.prerelease || !stable.test(tag)) throw Error('无法识别正式版版本号。')
+  if (data.draft || data.prerelease || !stable.test(tag)) throw Error('无法识别版本号。')
   const old = current.split('.').map(Number)
   const parts = tag.slice(1).split('.').map(Number)
   const i = parts.findIndex((v, n) => v !== old[n])
@@ -19,7 +19,7 @@ function candidate(data, current) {
   const name = 'FM27Editor-' + tag + '-win-x64.zip'
   const asset = data.assets?.find(a => a.name === name)
   if (!asset || !/^sha256:[0-9a-f]{64}$/.test(asset.digest) || !Number.isSafeInteger(asset.size) ||
-      asset.size <= 0 || asset.size > 512 * 1024 * 1024) throw Error('新版暂缺可校验的 Windows 便携包。')
+      asset.size <= 0 || asset.size > 512 * 1024 * 1024) throw Error('暂时无法校验新版 Windows 便携包。')
   return { tag, name, url: releases + '/download/' + tag + '/' + name, size: asset.size, digest: asset.digest }
 }
 async function checkLatest(fetch, current) {
@@ -50,7 +50,7 @@ async function install(fetch, asset, parent, cancel) {
   parent = path.resolve(parent)
   const target = path.join(parent, 'FM27Editor-' + asset.tag)
   const exe = path.join(target, 'FM27Editor.exe')
-  if (fs.existsSync(target)) throw Error('目标目录已存在，请检查 ' + target)
+  if (fs.existsSync(target)) throw Error('文件夹已存在，请检查 ' + target)
   const stage = fs.mkdtempSync(path.join(parent, '.fm27-update-'))
   const zip = path.join(stage, asset.name)
   const unpacked = path.join(stage, 'FM27Editor')
@@ -61,7 +61,7 @@ async function install(fetch, asset, parent, cancel) {
     const { stdout } = await run('-tf', zip)
     for (const name of stdout.trim().split(/\r?\n/)) {
       if (!name.startsWith('FM27Editor/') || /[:\\]/.test(name) || name.split('/').includes('..'))
-        throw Error('更新包目录不符合要求。')
+        throw Error('更新包内的文件路径无效。')
     }
     await run('-xf', zip)
     const pkg = JSON.parse(fs.readFileSync(path.join(unpacked, 'resources/app/package.json'), 'utf8'))

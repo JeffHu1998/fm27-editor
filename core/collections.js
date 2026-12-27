@@ -175,7 +175,7 @@ function unpackList(data) {
   const wrapped = data.subarray(0, 9).equals(afe)
   if (!wrapped && !data.subarray(0, 9).equals(fmf)) return data
   const members = catalog(data).entries.filter((x) => /\.slf$/i.test(x.name))
-  check(members.length === 1, '请选择游戏导出的球员引援名单，文件中没有唯一的 .slf 名单。')
+  check(members.length === 1, '请用游戏导出的引援名单。每个文件应包含一份 .slf 名单。')
   const { start, length, size } = members[0]
   check(size <= maxFile)
   let frame = data.subarray(start, start + length)
@@ -217,7 +217,7 @@ function importLists(files, players) {
       for (const id of list.ids) ids.add(id)
       names.push(name)
     } catch {
-      throw Error('无法读取「' + name + '」。请选择 FM27 导出的球员引援名单（.fmf 或 .slf）。')
+      throw Error('无法读取「' + name + '」。请选择 FM27 导出的 .fmf 或 .slf 名单。')
     }
   }
   const members = players.filter((p) => ids.has(p.uid))

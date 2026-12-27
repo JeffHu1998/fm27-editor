@@ -177,14 +177,14 @@ function readContract(b, eid, end, p, teams, today, controlling) {
       loanExpiry: onLoan ? label(loan.expiry) : null,
       status: listed
         ? loanListed
-          ? '出售及出租'
-          : '出售挂牌'
+          ? '可售可租'
+          : '挂牌出售'
         : onLoan
           ? '租借中'
           : loanListed
             ? '可租借'
             : flags & 1
-              ? '状态待核'
+              ? '待确认'
               : '未挂牌',
       owner: owner?.name || '',
       release,

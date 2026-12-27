@@ -137,6 +137,17 @@ test('budget sources, missing data, loans, expiry and manual zero', () => {
   for (const fee of [-1, '123', 4.5, Infinity, 2000000001]) assert.throws(() => validatePlan({ fee }))
   assert.equal(validatePlan({}), null)
 })
+test('transfer status filters distinguish uncertain records from listed and unlisted players', () => {
+  const players = ['待确认', '状态未知', '挂牌出售', '可售可租', '未挂牌'].map((status, eid) => ({
+    ...base, status, eid, score: 80 - eid, listed: eid === 2 || eid === 3, loanListed: eid === 3,
+  }))
+  const roster = new Roster(players)
+  const ids = transfer => roster.query({ transfer }).rows.map(p => p.eid)
+  assert.deepEqual(ids('unknown'), [0, 1])
+  assert.deepEqual(ids('listed'), [2, 3])
+  assert.deepEqual(ids('loanListed'), [3])
+  assert.deepEqual(ids('unlisted'), [4])
+})
 test('combined filters, missing last, edits and plans invalidate cached ranking independently', () => {
   const players = [1, 2, 3].map((eid) => ({
     ...base,

@@ -8,16 +8,20 @@ const esc = (x) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
 const num = (v) => (v == null ? '—' : v.toLocaleString('zh-CN'))
-const bargainHelp = '按存档身价计算性价比。转会费及三年成本的比较见引援分析。'
+const bargainHelp = '按身价比较评分。转会费和三年成本见「引援分析」。'
 function bargainText(p) {
   return p.bargain == null ? '—' : p.bargain.toFixed(2) + (p.value === 0 ? '*' : '')
 }
+function compareRating(score, base) {
+  const diff = score - base
+  const gap = Math.abs(diff) < 0.005 ? '与之持平' : (diff > 0 ? '高 ' : '低 ') + Math.abs(diff).toFixed(2) + ' 个百分点'
+  return `同价位参考评分 ${base.toFixed(2)}%，该球员${gap}。`
+}
 function bargainDetail(p) {
-  if (p.value === 300000000) return '此身价为特殊占位值，不参与身价估算或排名。'
-  if (p.bargain == null) return '缺少身价或有效价位样本，无法评估性价比。'
-  const diff = p.score - p.benchmark
-  const note = p.value === 0 ? '身价为 0，按最低有效价位估算。' : ''
-  return `${note}百分制同价位基准 ${p.benchmark.toFixed(2)} 分，分差 ${diff > 0 ? '+' : ''}${diff.toFixed(2)} 分。${bargainHelp}`
+  if (p.value === 300000000) return '身价待确认，不参与估价和排名。'
+  if (p.bargain == null) return '身价数据不足，无法计算性价比。'
+  const note = p.value === 0 ? '身价为 0，按最低价位估算。' : ''
+  return `${note}${compareRating(p.score, p.benchmark)}`
 }
 const icons = {
   folder: 'M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 9H3z',
@@ -62,30 +66,30 @@ function group(name, ids, p) {
 }
 function linearBreakdown(p, raw) {
   const { rows, strengthSum, weightedMean, used } = p.rating
-  const summary = `<div class="note">${esc(p.rating.template)} <b>${p.score.toFixed(1)} / 100</b>　加权平均 ${weightedMean.toFixed(3)} / 20<br>
-    ${used} 项属性按${p.rating.builtin ? '原图强度' : '自定义权值'}分配权重。加权平均值乘以 5 得到评分。</div>
-    <div class="curveHeader"><strong>${raw ? '原图胜率（%，仅供参考）' : '关键属性与得分'}</strong>
-    <button type="button" id="toggleRates" ${p.rating.builtin ? '' : 'hidden'} class="quiet">${raw ? '返回评分明细' : '查看六档胜率'}</button></div>`
+  const summary = `<div class="note">${esc(p.rating.template)} · 评分 <b>${p.score.toFixed(1)}%</b><br>
+    ${used} 项属性的加权平均为 ${weightedMean.toFixed(3)}，满分 20。</div>
+    <div class="curveHeader"><strong>${raw ? '各等级胜率（%）' : '各项得分'}</strong>
+    <button type="button" id="toggleRates" ${p.rating.builtin ? '' : 'hidden'} class="quiet">${raw ? '返回明细' : '查看胜率'}</button></div>`
   if (raw) {
-    const headings = ['L1', 'L4', 'L8', 'L12', 'L16', 'L20']
+    const headings = ['1级', '4级', '8级', '12级', '16级', '20级']
     return (
       summary +
       `<div class="rawRates">
       <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>等级</b></div>
       ${rows.map((r) => `<div class="curve"><label>${schema.names[r.id]}</label>${r.rates.map((n) => `<span>${n.toFixed(1)}</span>`).join('')}<b>${r.level}</b></div>`).join('')}
-      </div><p class="explain">权重取自原图单列的 Δ（L20−L1）。六档胜率已分别取整到小数点后一位，仅供参考。</p>`
+      </div><p class="explain">权重取自 20 级与 1 级的胜率差。表中胜率已四舍五入。</p>`
     )
   }
   return (
     summary +
-    `<div class="keeperRow keeperLabels"><span>属性与等级</span><span>${p.rating.builtin ? '强度' : '权值'}</span><span>权重</span><span>得分</span></div>` +
+    `<div class="keeperRow keeperLabels"><span>属性与等级</span><span>权重</span><span>占比</span><span>得分</span></div>` +
     rows
       .map(
         (r) =>
-          `<div class="keeperRow" title="${schema.names[r.id]}每提高 1 点，评分增加约 ${(5 * r.weight).toFixed(3)} 分">${stat(schema.names[r.id], r.level, p.changes['a' + r.id])}<span>${r.strength.toFixed(1)}</span><span>${(r.weight * 100).toFixed(2)}%</span><strong>${r.points.toFixed(2)}</strong></div>`,
+          `<div class="keeperRow" title="${schema.names[r.id]}每升一级，评分提高约 ${(5 * r.weight).toFixed(3)} 个百分点">${stat(schema.names[r.id], r.level, p.changes['a' + r.id])}<span>${r.strength.toFixed(1)}</span><span>${(r.weight * 100).toFixed(2)}%</span><strong>${r.points.toFixed(2)}</strong></div>`,
       )
       .join('') +
-    `<p class="explain">单项权重 = 该项权值 ÷ ${strengthSum.toFixed(1)}。总分按未舍入的权重计算，悬停可查看每升一级的加分。</p>`
+    `<p class="explain">权重合计 ${strengthSum.toFixed(1)}。将鼠标移到属性上，查看每升一级能加多少分。</p>`
   )
 }
 function breakdown(p, raw = false) {
@@ -95,26 +99,26 @@ function breakdown(p, raw = false) {
   const rows = p.rating.rows.map((r) => {
     const name = r.weakFoot ? '弱势脚' : schema.names[r.id]
     const feet = r.weakFoot ? `（左脚 ${p.attrs[24]}，右脚 ${p.attrs[25]}）` : ''
-    const title = `${name} ${r.level}${feet}　倍率 ${r.multiplier}　当前累计 ${r.gain.toFixed(2)}　20 级累计 ${r.values[20].toFixed(2)}`
+    const title = `${name} ${r.level}${feet}　倍率 ${r.multiplier}　当前得分 ${r.gain.toFixed(2)}　20 级得分 ${r.values[20].toFixed(2)}`
     const cells = r.deltas.map(
       (d, j) =>
         `<span class="${d < 0 ? 'neg' : 'pos'} ${j === Math.max(0, Math.ceil(r.level / 4) - 1) ? 'current' : ''}">${fmt(d)}</span>`,
     )
     return `<div class="curve" title="${title}"><label>${name} ${r.level}</label>${cells.join('')}<b>${(p.rating.builtin ? r.gain : r.points).toFixed(2)}</b></div>`
   })
-  const rule = p.rating.builtin
-    ? `外场原分 <b>${p.rawScore.toFixed(2)} / 374.5</b> · v20261225<br>23 项属性分段累加，弱势脚取左右脚较低值。原分除以满分，再乘 100 得到综合评分。`
-    : `已计入 ${p.rating.used} 项属性。按各项曲线最低点归零，负增益保留，按理论得分范围折算为百分制。`
-  return `<div class="note">${esc(p.rating.template)} <b>${p.score.toFixed(1)} / 100</b><br>${rule}</div>
-   <div class="curveHeader"><strong>区间增益（${p.rating.builtin ? '原分' : '百分点'}）</strong></div>
-   <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>${p.rating.builtin ? '原分' : '得分'}</b></div>
+  const summary = p.rating.builtin
+    ? `评分 <b>${p.rawScore.toFixed(2)} / 374.5</b>（${p.score.toFixed(1)}%）<br>共 23 项属性计分。弱势脚取左右脚中较低的一项。`
+    : `${esc(p.rating.template)} · 评分 <b>${p.score.toFixed(1)}%</b><br>按 ${p.rating.used} 项属性的得分范围换算，保留扣分。`
+  return `<div class="note">${summary}</div>
+   <div class="curveHeader"><strong>分段计分</strong></div>
+   <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>得分</b></div>
    ${rows.join('')}
-   <p class="explain">单项展示经过四舍五入，合计以未舍入值计算。评分不代表实际胜率。</p>`
+   <p class="explain">总分在各项相加后四舍五入。</p>`
 }
 function currencyNote({ name, rate, fallback }) {
-  if (fallback) return '未识别游戏币种或汇率，使用英镑原值。'
-  if (name === '英镑') return '按游戏偏好使用英镑。'
-  return `游戏币种为${name}，存档汇率为每英镑 ${Number(rate.toFixed(6))} ${name}。`
+  if (fallback) return '未找到币种或汇率，按英镑显示。'
+  if (name === '英镑') return '金额单位为英镑。'
+  return `存档汇率为 1 英镑兑 ${Number(rate.toFixed(6))} ${name}。`
 }
 function tabContent(p) {
   if (tab === 4) return acquisition(p)
@@ -129,33 +133,33 @@ function tabContent(p) {
   if (tab === 1) return breakdown(p)
   if (tab === 2)
     return (
-      '<div class="note">位置熟练度为 1–20。门将与外场球员按主位置分开筛选。列表显示最熟练的位置，具体外场位置需达到 15。</div>' +
+      '<div class="note">列表显示主位置。筛选具体位置时，熟练度须达到 15（满分 20）。门将按主位置筛选。</div>' +
       positionOrder.map(i => stat(schema.positions[i], p.pos[i])).join('')
     )
   return (
     Object.entries({
       球员全名: p.full,
-      英文名: p.english || '未找到对应原名',
-      '唯一 ID': p.uid,
+      英文名: p.english || '未知',
+      '球员 ID': p.uid,
       性别: p.gender === 'female' ? '女' : p.gender === 'male' ? '男' : '—',
       出生日期: p.birth,
       年龄: p.age + ' 岁',
       '国籍 / 地区': p.nation,
-      俱乐部: p.club || '未关联',
+      俱乐部: p.club || '未知',
       身高: p.height + ' cm',
-      存档身价: p.value === 300000000 ? '占位值（' + exact(p.value) + '）' : exact(p.value),
+      身价: p.value === 300000000 ? '待确认（' + exact(p.value) + '）' : exact(p.value),
       性价比: bargainText(p),
       合同周薪: exact(p.wage),
       当前能力: p.ca,
       潜在能力: p.pa,
       存档版本: meta.build,
-      存档周日期: meta.date,
+      存档日期: meta.date,
     })
       .map(([k, v]) => `<div class="info"><span>${k}</span><b>${esc(v)}</b></div>`)
       .join('') +
-    `<div class="info nameSource"><span>姓名来源</span><div>${meta.nameSource === 'game' ? '存档及本机 FM27 数据库' : '仅存档，可选择游戏目录补充英文名'} <button class="quiet" id="gameDir">选择游戏目录</button></div></div>
-    <p class="note">${bargainDetail(p)} 只使用当前评分和身价，不计潜力与周薪。筛选和编辑不会改变原存档基准。</p>
-    <p class="note">${currencyNote(meta.currency)}身价为推断的存档字段，可能与游戏报价区间不同。年龄按存档周日期计算，可能相差数天。未关联俱乐部不一定表示自由身。</p>`
+    `<div class="info nameSource"><span>姓名来源</span><div>${meta.nameSource === 'game' ? '存档和游戏数据库' : '仅存档，选择游戏目录可补全英文名'} <button class="quiet" id="gameDir">选择游戏目录</button></div></div>
+    <p class="note">${bargainDetail(p)}性价比只考虑评分和身价。</p>
+    <p class="note">${currencyNote(meta.currency)}身价仅供参考。年龄按周估算。俱乐部未知时，请在游戏中确认合同。</p>`
   )
 }
 function englishLabel(p) {
@@ -166,11 +170,11 @@ function playerTitle(p) {
   return esc([p.name, p.english !== p.name && p.english, 'ID ' + p.uid].filter(Boolean).join(' · '))
 }
 function renderProfile(p) {
-  const label = p.rating.goalkeeper ? '门将评分' : useRaw(p) ? '外场原分' : '综合评分'
-  const secondary = useRaw(p) ? '百分比 ' + p.score.toFixed(1) + '%' : '原分 ' + p.rawScore?.toFixed(2)
+  const scoreHint = p.rawScore == null ? '门将按当前模板评分'
+    : `默认模板 ${p.rawScore.toFixed(2)} / 374.5 · 当前模板 ${p.score.toFixed(1)}%`
   $('profile').innerHTML = `<div class="hero">
-    <div class="heroTop">${shirt(p)}<div class="playerName"><h2 title="${esc(p.full)}">${esc(p.name)}</h2>${englishLabel(p)}<p>${p.loanedOut ? '外租至 ' : ''}${esc(p.club || '未关联俱乐部')}　·　${esc(p.nation)}</p></div>
-    <div class="heroRating">${scoreText(p)}<small>${label}</small>${p.rawScore == null ? '' : `<small title="原分采用内置权重，百分比使用当前模板">${secondary}</small>`}</div></div>
+    <div class="heroTop">${shirt(p)}<div class="playerName"><h2 title="${esc(p.full)}">${esc(p.name)}</h2>${englishLabel(p)}<p>${p.loanedOut ? '外租至 ' : ''}${esc(p.club || '俱乐部未知')}　·　${esc(p.nation)}</p></div>
+    <div class="heroRating" title="${scoreHint}">${scoreText(p)}<small>评分</small></div></div>
     <div class="heroBottom"><span>${schema.positions[p.best]}　·　${p.age} 岁　·　${p.height} cm</span><button id="edit">${icon('pen')}${p.changed ? '继续编辑' : '编辑球员'}</button></div></div>
     <div class="metrics">${[
       ['当前能力', p.ca],
@@ -183,12 +187,12 @@ function renderProfile(p) {
       .join('')}</div>
     <div class="tabs">${['全部属性', '评分明细', '位置', '球员信息', '引援分析'].map((x, i) => `<button data-tab="${i}" class="${i === tab ? 'active' : ''}">${x}</button>`).join('')}</div>
     <div class="detailScroll">${tabContent(p)}</div>`
-  if ($('gameDir')) $('gameDir').onclick = () => busy('正在读取本机英文名…', async () => {
+  if ($('gameDir')) $('gameDir').onclick = () => busy('正在读取英文名…', async () => {
     const result = await call('chooseDatabase')
     if (!result) return
     Object.assign(meta, result)
     await refresh(page, p.eid)
-    notice('共识别 ' + num(result.englishCount) + ' 名球员的英文名，可直接用英文搜索。', '已加载本机数据库')
+    notice('已读取 ' + num(result.englishCount) + ' 名球员的英文名，可用英文搜索。', '英文名已更新')
   })
   $('edit').onclick = () => editDialog(p)
   if (tab === 1 && p.rating.goalkeeper) {

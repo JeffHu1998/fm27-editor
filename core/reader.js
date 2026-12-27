@@ -242,7 +242,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
   const dates = new Map()
   const year = w(b, 52),
     day = w(b, 50) & 511
-  check(year >= 2025 && year < 3000 && day >= 1 && day <= 366, '不支持此日期布局，请检查 FM27 版本')
+  check(year >= 2025 && year < 3000 && day >= 1 && day <= 366, '无法读取存档日期，请检查 FM27 版本')
   const date = iso(year, day)
   const today = Date.UTC(year, 0, day) / 86400000
   const scan = scanner(b)
@@ -376,7 +376,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
     known.add(eid)
     p = q + 11
   }
-  check(players.length > 0, '没有识别到完整球员记录')
+  check(players.length > 0, '未找到资料完整的球员')
   return { players, firstTeams, clubs, managedClub, members, date, intake,
     stats: { blocks, clubs: clubs.size, teams: teams.size, squads: squads.size, verified: !!members } }
 }

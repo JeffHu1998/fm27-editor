@@ -100,7 +100,7 @@ function predicate(
   const clubKey = club.toLowerCase()
   const words = fold(text.trim()).split(/\s+/).filter(Boolean)
   const filters = ranges.map(({ key, min, max }) => {
-    check(fields.has(key) || attrKey(key), '无效的筛选字段')
+    check(fields.has(key) || attrKey(key), '筛选项目无效')
     const i = attrKey(key) ? Number(key.slice(1)) : -1
     return (p) => {
       const n = key === 'value' ? marketValue(p.value) : i < 0 ? p[key] : p.attrs[i]
@@ -124,7 +124,7 @@ function predicate(
                   : transfer === 'ending'
                     ? p.daysLeft == null || p.daysLeft < 0 || p.daysLeft > 180
                     : transfer === 'unknown'
-                      ? !['状态未知', '状态待核'].includes(p.status)
+                      ? !['状态未知', '待确认'].includes(p.status)
                       : true
       )
         return false
@@ -211,12 +211,12 @@ class Roster {
   }
   query(q) {
     const { sort = 'score', desc = true, page = 0 } = q
-    check(fields.has(sort) || attrKey(sort) || sort === 'status', '排序字段无效')
+    check(fields.has(sort) || attrKey(sort) || sort === 'status', '排序项目无效')
     check(Number.isSafeInteger(page) && page >= 0, '页码无效')
     const key = JSON.stringify({ ...q, page: 0, focus: null })
     if (key !== this.last) {
       const pool = this.pools.get(q.pool || 'all')
-      check(pool, '当前存档尚未载入该名单')
+      check(pool, '请先读取这份名单')
       const items = pool.filter(predicate(q, this.changes))
       const direction = desc ? -1 : 1
       const idx = attrKey(sort) ? Number(sort.slice(1)) : -1
@@ -319,14 +319,14 @@ class Roster {
     const b = Buffer.from(this.bytes)
     for (const [id, changes] of this.changes) {
       const { p, hidden } = this.byId.get(id)
-      check(Number.isSafeInteger(p) && p >= 0 && p + 58 <= b.length, '球员数据位置无效，已取消写入')
+      check(Number.isSafeInteger(p) && p >= 0 && p + 58 <= b.length, '无法定位球员资料，已取消保存')
       for (const [key, v] of Object.entries(changes)) {
         if (key === 'value') b.writeUInt32LE(v, p + 54)
         else {
           const i = Number(key.slice(1))
           if (i < 54) b[p + i] = v * 5
           else {
-            check(Number.isSafeInteger(hidden) && hidden >= p + 58 && hidden + 8 <= b.length, '隐藏属性位置无效，已取消写入')
+            check(Number.isSafeInteger(hidden) && hidden >= p + 58 && hidden + 8 <= b.length, '无法定位隐藏属性，已取消保存')
             b[hidden + i - 54] = v
           }
         }

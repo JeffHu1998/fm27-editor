@@ -21,7 +21,7 @@ const handlers = {
     const scoring = compile(input.settings)
     const start = performance.now()
     const stat = fs.statSync(file)
-    check(stat.isFile() && stat.size > 44 && stat.size < 0x80000000, '文件为空、过大或不是有效存档。')
+    check(stat.isFile() && stat.size > 44 && stat.size < 0x80000000, '请选择小于 2 GB 的有效存档。')
     const database = input.database || (input.gamePathFile && findDatabase(input.gamePathFile))
     const names = startNames(database)
     let raw, archive, parsed, originals
@@ -96,7 +96,7 @@ const handlers = {
   edit: (q) => roster.edit(q),
   plan: (q) => roster.plan(q),
   save(file) {
-    check(!fs.existsSync(file), '为保护现有存档，请换一个新文件名。')
+    check(!fs.existsSync(file), '文件已存在，请换个文件名。')
     const patched = roster.patched()
     const temp = path.join(process.argv[2], '.fm27-' + randomUUID() + '.tmp')
     try {
@@ -116,7 +116,7 @@ process.on('message', async ({ id, op, arg }) => {
   } catch (err) {
     process.send({
       id,
-      error: err.code === 'EEXIST' ? '为保护现有存档，请换一个新文件名。' : err.message,
+      error: err.code === 'EEXIST' ? '文件已存在，请换个文件名。' : err.message,
     })
   }
 })

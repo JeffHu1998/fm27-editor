@@ -1275,7 +1275,7 @@ dialog form {
 #scopeTabs [aria-pressed=true] { background: white; color: var(--green); font-weight: 600; box-shadow: 0 1px 4px #16342b21; }
 #closeTemplate { font-size: 24px; }
 .modelControls { display: flex; gap: 10px; margin: 14px 24px 0; align-items: center; }
-#modelList, #modelName { flex: 1; }
+#modelList, #modelName, #modelName[hidden] + #findWeight { flex: 1; min-width: 0; }
 #removeModel { color: #a03b36; }
 #modelHelp { margin: 12px 24px; font-size: 13px; color: var(--sub); }
 #modelStats { color: var(--green); }

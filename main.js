@@ -41,7 +41,7 @@ function confirmDiscard() {
     !dirty ||
     dialog.showMessageBoxSync(win, {
       type: 'warning',
-      message: '仍有修改未另存为副本，确定放弃？',
+      message: '有修改尚未保存，确定放弃？',
       buttons: ['返回', '放弃修改'],
       defaultId: 0,
       cancelId: 0,
@@ -55,7 +55,7 @@ const actions = {
     return { names, groups, positions, codes, defaults, settings, warning, version: app.getVersion(), auto: !!latestSave(folder) }
   },
   async templates(input) {
-    if (loading) throw Error('请等当前操作完成后重试。')
+    if (loading) throw Error('请等当前操作完成。')
     loading = true
     const before = settings
     try {
@@ -68,17 +68,17 @@ const actions = {
     } finally { loading = false }
   },
   scoreMode(mode) {
-    if (loading) throw Error('请等当前操作完成后重试。')
+    if (loading) throw Error('请等当前操作完成。')
     persist({ ...settings, scoreMode: mode })
     return settings.scoreMode
   },
   autoUpdate(enabled) {
-    if (loading) throw Error('请等当前操作完成后重试。')
+    if (loading) throw Error('请等当前操作完成。')
     persist({ ...settings, autoUpdate: enabled })
     return settings.autoUpdate
   },
   async checkUpdate() {
-    if (updating) throw Error('正在更新中。')
+    if (updating) throw Error('正在更新。')
     available = await checkLatest((url, init) => net.fetch(url, init), app.getVersion())
     return available?.tag
   },
@@ -130,12 +130,12 @@ const actions = {
     loading = true
     try {
       const result = await dialog.showOpenDialog(win, {
-        title: '选择 Football Manager 27 游戏安装目录',
+        title: '选择 FM27 安装目录',
         properties: ['openDirectory', 'dontAddToRecent'],
       })
       if (result.canceled) return
       const dir = databaseAt(result.filePaths[0])
-      if (!dir) throw Error('找不到 FM27 的 2700 数据库。请选择游戏安装目录，或直接选择 2700_fm 文件夹。')
+      if (!dir) throw Error('未找到数据库。请选择 FM27 安装目录或 2700_fm 文件夹。')
       const names = await request('english', dir)
       fs.mkdirSync(path.dirname(gamePathFile), { recursive: true })
       fs.writeFileSync(gamePathFile, dir, 'utf8')
@@ -152,7 +152,7 @@ const actions = {
       let files = candidates
       if (files.length !== 1) {
         const dialogResult = await dialog.showOpenDialog(win, {
-          title: '读取球员引援名单（可多选）',
+          title: '选择引援名单（可多选）',
           defaultPath: exists ? folder : path.dirname(source),
           filters: [{ name: 'FM27 引援名单', extensions: ['fmf', 'slf'] }],
           properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
@@ -170,7 +170,7 @@ const actions = {
     loading = true
     try {
       const { filePath, canceled } = await dialog.showSaveDialog(win, {
-        title: '另存为新存档', filters, properties: ['dontAddToRecent'],
+        title: '另存副本', filters, properties: ['dontAddToRecent'],
         defaultPath: source.slice(0, -3) + ' - 球探编辑.fm',
       })
       if (canceled) return
@@ -187,7 +187,7 @@ const actions = {
   plan: (q) => request('plan', q),
   detail: (id) => request('detail', id),
   async edit(q) {
-    if (loading) throw Error('请等当前操作完成后重试。')
+    if (loading) throw Error('请等当前操作完成。')
     loading = true
     try {
       const d = await request('edit', q)
@@ -228,7 +228,7 @@ app.whenReady().then(() => {
     if (loading || !confirmDiscard()) return e.preventDefault()
     if (updating) {
       e.preventDefault()
-      dialog.showMessageBox(win, { message: '正在下载并校验更新包，请完成后再退出。' })
+      dialog.showMessageBox(win, { message: '请等更新完成，或取消下载后再退出。' })
     }
   })
   win.loadFile(path.join(__dirname, 'ui', 'index.html'))

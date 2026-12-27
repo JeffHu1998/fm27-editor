@@ -3,6 +3,10 @@ function initSettings() {
   let scope, model, changed, saving
   const modal = $('templateDialog')
   const builtIn = () => model.id === scope
+  const displayName = m => {
+    if (m.id === 'field' || m.id === 'keeper') return '默认模板'
+    return m.name === '默认模板' ? '默认模板（自定义）' : m.name
+  }
   const models = () => [...schema.defaults, ...schema.settings.custom]
   const canLeave = () => !saving && (!changed || confirm('放弃未保存的模板修改？'))
   const rows = () => [...$('weights').children]
@@ -44,8 +48,8 @@ function initSettings() {
     $('modelStats').textContent = isCurve() && builtIn()
       ? items.length + ' 项属性　·　' + [...shares.values()].filter(Boolean).length + ' 项计分　·　满分 ' + total.toFixed(1)
       : total
-        ? items.length + ' 项属性　·　' + (isCurve() ? items.length * 5 + ' 个区间增益' : '权值合计 ' + total.toFixed(1))
-        : isCurve() ? '请保留非零的区间增益和倍率' : '请至少设置一项正权值'
+        ? items.length + ' 项属性　·　' + (isCurve() ? '每项分 5 段' : '权重合计 ' + total.toFixed(1))
+        : isCurve() ? '请设置至少一项属性的分数和倍率' : '请给至少一项属性分配权重'
     $('applyModel').disabled = !total || saving
   }
   function renderWeights() {
@@ -55,10 +59,10 @@ function initSettings() {
     $('curveColumns').hidden = !curve
     $('modelHelp').textContent = curve
       ? builtIn()
-        ? '外场权重 v20261225 · 分段线性累加，弱势脚取左右脚较低值。复制后可编辑。'
-        : '每段增益可填 −100 到 100，倍率为 0 可停用该属性。满分占比按曲线最高与最低贡献之差计算。'
-      : (builtIn() ? '内置模板只读，复制后可调整。' : '输入 0 可停用，支持 0–100，至多一位小数。') +
-        '按权值分配占比，等级加权平均 × 5 得到评分。'
+        ? '例如，速度从 1 级升到 4 级加 16 分。弱势脚取左右脚较低值。复制后可编辑。'
+        : '每段填 −100 到 100，负数表示扣分。倍率填 0 可停用该属性。切换到「百分比」查看结果。'
+      : (builtIn() ? '复制后可调整权重。' : '权重填 0–100，最多一位小数。填 0 可停用。') +
+        '按权重计算平均等级，再换算成百分比。' + (scope === 'field' ? '切换到「百分比」查看结果。' : '')
     const values = new Map(model.rows.map(row => [row[0], row]))
     const ids = curve ? field.rows.map(r => r[0]) : [...new Set([...values.keys(), ...schema.names.keys()])]
     const intervals = ['1–4', '4–8', '8–12', '12–16', '16–20']
@@ -67,10 +71,10 @@ function initSettings() {
     $('weights').innerHTML = ids.filter(i => !builtIn() || values.has(i)).map(i => {
       const name = label(i)
       const [, w = 0, gains] = values.get(i) || []
-      const control = number(name + (curve ? '倍率' : '权值'), 'weight', w)
+      const control = number(name + (curve ? '倍率' : '权重'), 'weight', w)
       if (!curve) return `<label data-id="${i}"><span>${name}</span><i></i><small></small>${control}</label>`
       const segments = gains ?? field.rows.find(row => row[0] === i)[2]
-      const cells = segments.map((n, j) => number(name + ' ' + intervals[j] + ' 级增益', 'gain', n.toFixed(1))).join('')
+      const cells = segments.map((n, j) => number(name + ' ' + intervals[j] + ' 级加分', 'gain', n.toFixed(1))).join('')
       return `<div class="curveRow" data-id="${i}"><span>${name}</span>${cells}${control}<div class="portion"><i></i><small></small></div></div>`
     }).join('')
     $('templateForm').classList.toggle('short', builtIn() && scope === 'keeper')
@@ -85,11 +89,13 @@ function initSettings() {
     changed = !list.includes(model)
     if (changed) list.push(model)
     for (const el of $('scopeTabs').children) el.setAttribute('aria-pressed', String(el.dataset.scope === scope))
-    $('modelList').replaceChildren(...list.map(m => new Option((m.id === active ? '使用中 · ' : '') + m.name, m.id)))
+    $('modelList').replaceChildren(...list.map(m => new Option((m.id === active ? '使用中 · ' : '') + displayName(m), m.id)))
     $('modelList').value = model.id
     $('removeModel').disabled = builtIn() || changed
-    $('modelName').value = model.name
+    $('modelName').value = displayName(model)
+    $('modelName').hidden = builtIn()
     $('modelName').readOnly = builtIn()
+    $('newModel').textContent = scope === 'field' ? '新建分段模板' : '新建模板'
     $('newLinear').hidden = scope !== 'field'
     $('onlyUsed').checked = false
     $('findWeight').value = ''
@@ -123,7 +129,7 @@ function initSettings() {
   $('findWeight').onkeydown = e => { if (e.key === 'Enter') e.preventDefault() }
   function create(copy, linear = false) {
     if (!canLeave()) return
-    const base = copy ? model.name.slice(0, 23) + ' 副本' : '新模板'
+    const base = copy ? displayName(model).slice(0, 23) + ' 副本' : '新模板'
     let name = base, n = 1
     while (models().some(m => m.name === name)) name = base + ' ' + ++n
     const source = copy ? model : !linear && scope === 'field' ? field : null
@@ -139,7 +145,7 @@ function initSettings() {
     if (saving) return
     const { active, custom } = structuredClone(schema.settings)
     if (remove) {
-      if (!confirm('删除「' + model.name + '」？如正在使用，将恢复默认评分。')) return
+      if (!confirm('删除「' + model.name + '」？若已启用，将改用默认模板。')) return
       if (active[scope] === model.id) active[scope] = scope
       custom.splice(custom.findIndex(m => m.id === model.id), 1)
     } else {
@@ -167,7 +173,7 @@ function initSettings() {
   $('removeModel').onclick = () => apply(true)
   $('templateForm').onsubmit = e => { e.preventDefault(); apply(false) }
   initUpdates()
-  if (schema.warning) notice(schema.warning, '设置读取异常')
+  if (schema.warning) notice(schema.warning, '无法读取设置')
 }
 
 function initUpdates() {
@@ -187,10 +193,10 @@ function initUpdates() {
     try {
       if (!download) {
         get.hidden = true
-        status.textContent = '正在检查 GitHub 正式版…'
+        status.textContent = '正在检查更新…'
         tag = await call('checkUpdate')
         if (!tag) {
-          status.textContent = '当前已是最新版本。'
+          status.textContent = '已是最新版。'
           return
         }
         $('updates').textContent = '发现 ' + tag
@@ -203,11 +209,11 @@ function initUpdates() {
       $('cancelUpdate').hidden = false
       const file = await call('installUpdate', tag)
       ready = true
-      status.textContent = '已更新，请从新目录启动。' + file
+      status.textContent = '已解压，请运行 ' + file
       $('updates').textContent = tag + ' 已就绪'
-      get.textContent = '打开所在目录'
+      get.textContent = '打开文件夹'
     } catch (err) {
-      status.textContent = err.message + ' 可稍后重试或访问发布页。'
+      status.textContent = err.message + ' 请稍后重试，或到 GitHub 下载。'
     } finally {
       $('cancelUpdate').hidden = true
       check.disabled = !!ready

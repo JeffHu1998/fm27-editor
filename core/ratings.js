@@ -124,7 +124,7 @@ function validateSettings({ custom = [], active = {}, autoUpdate = false, scoreM
         (mode === 'curve' && scope !== 'field') || !Array.isArray(rows) || !rows.length || rows.length > names.length) invalid()
     if (typeof name !== 'string' || !name.trim() || name.length > 32 ||
         [...models.values()].some(m => m.scope === scope && m.name === name.trim()))
-      throw Error('请填写不重复的模板名称，最多 32 个字符。')
+      throw Error('模板名不能重复，限 1–32 个字符。')
     const seen = new Set()
     const entries = rows.map(([i, w, gains]) => {
       if (!Number.isInteger(i) || !names[i] || seen.has(i) || !(w > 0 && w <= 100) ||
@@ -138,7 +138,7 @@ function validateSettings({ custom = [], active = {}, autoUpdate = false, scoreM
       return [i, w, [...deltas]]
     })
     if (mode === 'curve' && !entries.some(([, , d]) => d.some(n => n !== 0)))
-      throw Error('请至少保留一项非零区间增益。')
+      throw Error('各段分数不能全为 0。')
     const template = { id, name: name.trim(), scope, mode, rows: entries }
     if (mode === 'curve' && weakFoot === true) template.weakFoot = true
     models.set(id, template)

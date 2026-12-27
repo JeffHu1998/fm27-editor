@@ -22,8 +22,8 @@ const defaults = () => ({
 })
 let query
 const fields = {
-  rawScore: '外场原分 (374.5)',
-  score: '百分比 (100)',
+  rawScore: '评分（满分 374.5）',
+  score: '评分（%）',
   ...dealFields,
   bargain: '身价性价比',
   ca: '当前能力 CA',
@@ -55,7 +55,7 @@ async function busy(message, fn) {
 }
 async function openFile(auto = false) {
   clearTimeout(timer)
-  await busy('正在读取 FM27 存档…', async () => {
+  await busy('正在读档…', async () => {
     const result = await call('open', auto)
     if (!result) return
     meta = result
@@ -71,8 +71,8 @@ async function openFile(auto = false) {
     )
     $('poolBar').hidden = false
     $('file').innerHTML =
-      icon('file') + '<span>' + esc(meta.file) + '</span><small> · ' + meta.date + ' · ' + meta.currency.name + (meta.currency.fallback ? '（回退）' : '') + '</small>'
-    $('file').title = meta.path + '　读取耗时 ' + meta.seconds + ' 秒　' + currencyInfo
+      icon('file') + '<span>' + esc(meta.file) + '</span><small> · ' + meta.date + ' · ' + meta.currency.name + (meta.currency.fallback ? '（默认）' : '') + '</small>'
+    $('file').title = meta.path + '　用时 ' + meta.seconds + ' 秒　' + currencyInfo
     tab = view === 'players' ? 0 : 4
     await reset()
   })
@@ -86,15 +86,12 @@ function renderPools() {
   club.hidden = !team
   squad.textContent = team ? '我的阵容 · ' + team.name + ' ' + team.matched : '我的阵容'
   squad.title = team
-    ? (team.manager || '玩家') + ' 执教的 ' + team.name +
-      (team.location === 'manager' ? ' · 经理 ID 定位' : ' · 存档摘要定位') +
-      (team.source === 'ids' ? ' · 一线队成员 ID' : ' · 存档摘要姓名') +
-      '，已匹配 ' + team.matched + ' / ' + team.total + (team.loanedOut ? '，含外租 ' + team.loanedOut + ' 人' : '')
-    : '未识别到玩家执教的俱乐部'
+    ? team.name + '一线队 · ' + (team.source === 'ids' ? '按球员 ID' : '按姓名') +
+      '匹配 ' + team.matched + ' / ' + team.total + ' 人' + (team.loanedOut ? '，含外租 ' + team.loanedOut + ' 人' : '')
+    : '未找到你执教的俱乐部'
   club.textContent = team ? '全梯队 ' + team.clubCount : '全梯队'
   club.title = team
-    ? (team.verified ? '已核对俱乐部与球队的双向引用' : '兼容读取，梯队名单可能不完整') +
-      '，包含名册中的外租球员' +
+    ? (team.verified ? '各梯队名单含外租球员' : '含外租球员，部分梯队可能缺失') +
       (team.clubMissing.length ? '，另有 ' + team.clubMissing.length + ' 人缺少完整档案' : '')
     : ''
   const saved = $('candidates')
@@ -106,10 +103,10 @@ function renderPools() {
       ? '候选名单 · ' + groupCount + ' 组'
       : groupCount
         ? '候选名单 ' + candidates[0].total
-        : '候选名单 · 无法识别'
+        : '候选名单 · 未找到'
   saved.title = groupCount
-    ? '读取存档中的候选名单，切换分组时保留筛选条件。'
-    : '当前存档中未识别到候选名单，仍可读取外部名单。'
+    ? '切换分组会保留筛选条件。'
+    : '未找到候选名单，可导入外部名单。'
   $('candidatePicker').hidden = !active
   if (active) {
     $('candidateList').value = active.pool
@@ -118,7 +115,7 @@ function renderPools() {
   list.textContent = shortlist ? '外部名单 ' + shortlist.matched : '外部名单'
   list.title = shortlist
     ? shortlist.names.join('、') + '　已匹配 ' + shortlist.matched + ' / ' + shortlist.total
-    : '读取游戏导出的 .fmf 或 .slf 名单。默认目录仅有一份时直接读取。'
+    : '导入 .fmf 或 .slf 名单。只有一份时自动读取。'
   for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
     el.setAttribute('aria-pressed', String(el === saved ? !!active : el.dataset.pool === query.pool))
   }
@@ -138,11 +135,11 @@ async function changePool(pool, pick = false) {
     if (result.matched < result.total || !result.total) {
       notice(
         result.total
-          ? '当前存档匹配 ' +
+          ? '已匹配 ' +
               result.matched +
               ' / ' +
               result.total +
-              ' 人。未匹配 ID（最多显示 20 个）\n' +
+              ' 人。未找到的球员 ID（前 20 个）\n' +
               result.missing.join('、')
           : '所选引援名单为空。',
         '读取引援名单',
@@ -206,18 +203,18 @@ function chips() {
     const details = document.createElement('button')
     details.textContent = '另有 ' + incomplete + ' 人缺少完整档案 · 查看详情'
     details.onclick = () => notice(
-      '名册中有以下成员，但未读取到完整球员资料，未计入可编辑名单。\n\n' +
+      '以下球员的资料不全，无法编辑。\n\n' +
       club.clubMissing.join('、'), '全梯队名单')
     $('chips').prepend(details)
   }
   if (warn) {
     const details = document.createElement('button')
-    const label = team.source === 'summary' ? '摘要匹配' : '一线队匹配'
+    const label = team.source === 'summary' ? '按姓名匹配' : '一线队'
     details.textContent = (team.total ? label + ' ' + team.matched + ' / ' + team.total : '缺少一线队名单') + ' · 查看详情'
     details.onclick = () => notice([
-      team.source === 'summary' ? '未识别到一线队成员表。存档摘要可能只含部分球员。' : '部分成员没有可读取的完整球员档案。',
-      team.missing.length ? '未匹配名单\n' + team.missing.join('、') : '',
-      team.clubCount ? '可切换至「全梯队」核对其他球员。' : '未找到对应的俱乐部球员。请在「全部球员」中搜索俱乐部名称，核对存档中的队名。',
+      team.source === 'summary' ? '未找到一线队名单，按姓名查找可能遗漏球员。' : '部分球员的资料不全。',
+      team.missing.length ? '未找到的球员\n' + team.missing.join('、') : '',
+      team.clubCount ? '请在「全梯队」查找其他球员。' : '请在「全部球员」中搜索俱乐部名称。',
     ].filter(Boolean).join('\n\n'), '一线队名单')
     $('chips').prepend(details)
   }
@@ -269,7 +266,7 @@ function renderList(result) {
     }
   $('list').scrollTop = 0
   $('empty').hidden = count !== 0
-  $('total').textContent = num(count) + ' 名球员'
+  $('total').textContent = num(count) + ' 人'
   $('status').textContent =
     (count ? num(page * 80 + 1) + ' – ' + num(page * 80 + result.rows.length) + ' / ' : '') +
     num(count) +
@@ -301,17 +298,17 @@ async function refresh(next = 0, keep = null) {
   $('empty').textContent =
     group && !group.matched
       ? group.total
-        ? '候选名单中的球员未能匹配到完整档案'
-        : '当前候选名单为空'
+        ? '未找到这些候选球员的完整资料'
+        : '候选名单为空'
         : $('gender').value === 'female'
-          ? '未找到匹配的女足球员，请检查当前名单、筛选条件和存档载入的联赛'
+          ? '未找到女足球员，请检查筛选条件和已加载的联赛'
           : '没有匹配的球员'
   if (result.rows.length) {
     await select(result.rows.find((x) => x.eid === keep)?.eid ?? result.rows[0].eid)
     if (keep) $('rows').querySelector('tr.selected')?.scrollIntoView({ block: 'center' })
   } else {
     person = null
-    $('profile').innerHTML = '<div class="empty">调整筛选条件后查看球员</div>'
+    $('profile').innerHTML = '<div class="empty">请调整筛选条件</div>'
   }
 }
 async function select(id) {
@@ -332,7 +329,7 @@ function options(sort = false) {
 function addRange({ key = 'value', min = null, max = null } = {}) {
   const row = document.createElement('div')
   row.className = 'condition'
-  row.innerHTML = `<select aria-label="筛选字段">${options()}</select><input type="number" placeholder="最低" min="0" step="any"><span>–</span><input type="number" placeholder="最高" min="0" step="any"><button type="button" class="quiet" aria-label="删除条件">×</button>`
+  row.innerHTML = `<select aria-label="筛选项目">${options()}</select><input type="number" placeholder="最低" min="0" step="any"><span>–</span><input type="number" placeholder="最高" min="0" step="any"><button type="button" class="quiet" aria-label="删除条件">×</button>`
   row.children[0].value = key
   const updateLimits = () => {
     for (const input of row.querySelectorAll('input')) {
@@ -449,8 +446,8 @@ function editDialog(target) {
         `评分 ${scoreText(person)} → ${scoreText(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
   }
   $('editFields').innerHTML =
-    `<p class="note">属性范围 1–20。应用后会重新评分，点击“另存副本”才会生成新的 .fm 文件。写档功能为实验性，尚未验证游戏内载入。</p>
-   <div class="editGrid"><label>存档身价（${meta.currency.name}）<input type="number" min="0" max="${localAmount(300000000)}" name="value" value="${localAmount(person.value) ?? ''}" ${person.value == null || person.value > 300000000 ? 'disabled title="身价未知或超过可编辑范围"' : 'required'}></label>
+    `<p class="note">属性可填 1–20。点「应用修改」后，用「另存副本」保存。副本尚未在游戏中验证，请保留原档。</p>
+   <div class="editGrid"><label>身价（${meta.currency.name}）<input type="number" min="0" max="${localAmount(300000000)}" name="value" value="${localAmount(person.value) ?? ''}" ${person.value == null || person.value > 300000000 ? 'disabled title="身价未知或超过可编辑范围"' : 'required'}></label>
    ${Object.entries(schema.groups)
      .map(
        ([k, ids]) =>
@@ -493,7 +490,7 @@ async function init() {
   schema.names.forEach((n, i) => (fields['a' + i] = n))
   document.querySelectorAll('[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)))
   $('position').replaceChildren(
-    new Option('全部位置(排除门将)', 'outfield'),
+    new Option('非门将', 'outfield'),
     ...positionOrder.map(i => new Option(schema.positions[i], String(i))),
   )
   query = defaults()
@@ -511,9 +508,9 @@ async function init() {
   $('candidateList').onchange = () => changePool($('candidateList').value)
   $('exitCandidates').onclick = () => changePool('all')
   $('save').onclick = () =>
-    busy('正在生成并校验新存档…', async () => {
+    busy('正在保存并校验副本…', async () => {
       const file = await call('save')
-      if (file) notice('已通过数据库回读校验。游戏内载入仍需验证，请保留原档。\n' + file, '已另存副本')
+      if (file) notice('副本已通过校验。请在游戏中试读，并保留原档。\n' + file, '已另存副本')
     })
   $('rows').onclick = (e) => {
     const tr = e.target.closest('tr')
@@ -571,7 +568,7 @@ async function init() {
     e.preventDefault()
     edit(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)])))
   }
-  $('restore').onclick = () => { if (confirm('还原该球员的全部修改？')) edit({}) }
+  $('restore').onclick = () => { if (confirm('撤销对这名球员的所有修改？')) edit({}) }
   document.querySelectorAll('.close').forEach((el) => (el.onclick = () => el.closest('dialog').close()))
   window.onkeydown = (e) => {
     if (document.querySelector('dialog[open]') || !$('loading').hidden) return

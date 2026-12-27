@@ -2,7 +2,7 @@
 const fs = require('node:fs')
 const z = require('node:zlib')
 const magic = Buffer.from('0201666d662e080000', 'hex')
-function check(condition, message = '存档目录损坏或格式暂不支持') {
+function check(condition, message = '存档损坏或格式不支持') {
   if (!condition) throw new Error(message)
 }
 function unpack(data, limit, exactSize = false) {
@@ -13,7 +13,7 @@ function unpack(data, limit, exactSize = false) {
     const chunkSize = direct ? limit + 1 : limit >= 8 * 1024 * 1024 ? 1024 * 1024 : 16384
     return z.zstdDecompressSync(data, { maxOutputLength: limit, chunkSize })
   } catch {
-    throw new Error('无法解压存档，请确认游戏已经完成保存。')
+    throw new Error('无法解压存档，请等游戏保存完毕后重试。')
   }
 }
 function catalog(data) {
@@ -83,7 +83,7 @@ function saveCopy(data, bytes, file) {
   const sorted = [...entries].sort((a, b) => a.start - b.start)
   check(sorted.filter(e => e.name === 'game_db.dat').length === 1 &&
     sorted.every((e, i) => !i || e.start >= sorted[i - 1].start + sorted[i - 1].length),
-    '数据库条目重复或存在重叠，已取消写入')
+    '存档数据重复或重叠，已取消保存')
   const pack = (buf) =>
     z.zstdCompressSync(buf, {
       params: {
