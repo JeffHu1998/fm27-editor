@@ -294,7 +294,7 @@ class Roster {
     for (const [key, v] of Object.entries(values)) {
       check(Number.isInteger(v), '只能输入整数')
       if (key === 'value') {
-        check(initial.value != null && v >= 0 && (v <= 300000000 || v === initial.value), '身价范围为 0 到 3 亿英镑')
+        check(initial.value != null && v >= 0 && (v <= 300000000 || v === initial.value), '身价超出存档允许范围')
         value = v
       } else {
         check(attrKey(key) && v >= 1 && v <= 20, '属性须为 1 到 20 的整数')

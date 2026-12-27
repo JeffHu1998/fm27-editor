@@ -59,13 +59,18 @@ const actions = {
     loading = true
     const before = settings
     try {
-      persist({ ...input, autoUpdate: settings.autoUpdate })
+      persist({ ...input, autoUpdate: settings.autoUpdate, scoreMode: settings.scoreMode })
       if (worker) {
         try { await request('rescore', settings) }
         catch (error) { persist(before); throw error }
       }
       return settings
     } finally { loading = false }
+  },
+  scoreMode(mode) {
+    if (loading) throw Error('请等当前操作完成后重试。')
+    persist({ ...settings, scoreMode: mode })
+    return settings.scoreMode
   },
   autoUpdate(enabled) {
     if (loading) throw Error('请等当前操作完成后重试。')

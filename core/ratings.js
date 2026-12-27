@@ -113,9 +113,10 @@ const defaults = [
   { id: 'field', name: '全部位置（除门将外）', scope: 'field', mode: 'curve', weakFoot: true, rows: curves.map(c => [c.id, 1, c.deltas]) },
   { id: 'keeper', name: '门将', scope: 'keeper', mode: 'linear', rows: keeperRates.map(([id, w]) => [id, w / 10]) },
 ]
-function validateSettings({ custom = [], active = {}, autoUpdate = false } = {}) {
+function validateSettings({ custom = [], active = {}, autoUpdate = false, scoreMode = 'rawScore' } = {}) {
   const invalid = () => { throw Error('评分设置无效，请检查模板和权重。') }
   if (!Array.isArray(custom) || custom.length > 200 || typeof autoUpdate !== 'boolean') invalid()
+  if (!['rawScore', 'score'].includes(scoreMode)) invalid()
   const models = new Map(defaults.map(m => [m.id, m]))
   const list = custom.map(({ id, name, scope, mode, rows, weakFoot }) => {
     if (typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(id) || models.has(id) ||
@@ -148,7 +149,7 @@ function validateSettings({ custom = [], active = {}, autoUpdate = false } = {})
     chosen[scope] = active[scope] ?? scope
     if (models.get(chosen[scope])?.scope !== scope) invalid()
   }
-  return { custom: list, active: chosen, autoUpdate }
+  return { custom: list, active: chosen, autoUpdate, scoreMode }
 }
 function compile(settings = {}) {
   const { active, custom } = validateSettings(settings)

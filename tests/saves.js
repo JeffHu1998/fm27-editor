@@ -5,6 +5,7 @@ const os = require('node:os')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const { open, saveCopy } = require('../core/archive')
+const { currency } = require('../core/currency')
 const { parse } = require('../core/reader')
 const { regeneration } = require('../core/intake')
 const { Roster } = require('../core/roster')
@@ -17,6 +18,11 @@ function verify(file, roundtrip) {
   const start = performance.now()
   const raw = fs.readFileSync(path.join(dir, file))
   const { bytes, entries } = open(raw)
+  for (const [id, name, low, high] of [[7, '欧元', 0.5, 2], [33, '人民币', 4, 15], [24, '美元', 0.5, 3]]) {
+    const unit = currency(bytes, id)
+    assert.equal(unit.name, name)
+    assert.ok(unit.rate > low && unit.rate < high)
+  }
   const manager = humanManager(raw, entries)
   const { players, stats, date, firstTeams, clubs, managedClub, members, intake } =
     parse(bytes, undefined, manager, regeneration(raw, entries))

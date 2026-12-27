@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { open, saveCopy, check } = require('./archive')
+const { currency } = require('./currency')
 const { compile } = require('./ratings')
 const { parse } = require('./reader')
 const { regeneration } = require('./intake')
@@ -47,6 +48,7 @@ const handlers = {
     }
     data = raw
     return {
+      currency: currency(archive.bytes),
       count: players.length,
       nameSource: originals ? 'game' : 'save',
       englishCount: players.filter(p => p.english).length,

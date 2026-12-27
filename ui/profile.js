@@ -13,23 +13,12 @@ function bargainText(p) {
   return p.bargain == null ? '—' : p.bargain.toFixed(2) + (p.value === 0 ? '*' : '')
 }
 function bargainDetail(p) {
-  if (p.value === 300000000) return '存档中的 3 亿英镑为特殊占位值，不参与身价估算或排名。'
+  if (p.value === 300000000) return '此身价为特殊占位值，不参与身价估算或排名。'
   if (p.bargain == null) return '缺少身价或有效价位样本，无法评估性价比。'
   const diff = p.score - p.benchmark
   const note = p.value === 0 ? '身价为 0，按最低有效价位估算。' : ''
-  return `${note}同价位基准 ${p.benchmark.toFixed(2)} 分，分差 ${diff > 0 ? '+' : ''}${diff.toFixed(2)} 分。${bargainHelp}`
+  return `${note}百分制同价位基准 ${p.benchmark.toFixed(2)} 分，分差 ${diff > 0 ? '+' : ''}${diff.toFixed(2)} 分。${bargainHelp}`
 }
-const money = (v) =>
-  v == null
-    ? '—'
-    : '£' +
-      (v >= 1e8
-        ? +(v / 1e8).toFixed(2) + '亿'
-        : v >= 1e4
-          ? +(v / 1e4).toFixed(v >= 1e6 ? 0 : 1) + '万'
-          : num(v))
-const exact = (v) => (v == null ? '未读取' : '£' + num(v))
-const valuation = v => v === 300000000 ? '占位值' : money(v)
 const icons = {
   folder: 'M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 9H3z',
   save: 'M5 3h12l4 4v13H3V3h2M8 3v6h8V3M7 20v-7h10v7',
@@ -117,10 +106,15 @@ function breakdown(p, raw = false) {
     ? `外场原分 <b>${p.rawScore.toFixed(2)} / 374.5</b> · v20261225<br>23 项属性分段累加，弱势脚取左右脚较低值。原分除以满分，再乘 100 得到综合评分。`
     : `已计入 ${p.rating.used} 项属性。按各项曲线最低点归零，负增益保留，按理论得分范围折算为百分制。`
   return `<div class="note">${esc(p.rating.template)} <b>${p.score.toFixed(1)} / 100</b><br>${rule}</div>
-   <div class="curveHeader"><strong>区间增益（百分点）</strong></div>
+   <div class="curveHeader"><strong>区间增益（${p.rating.builtin ? '原分' : '百分点'}）</strong></div>
    <div class="curve curveNames"><label>属性</label>${headings.map((h) => `<span>${h}</span>`).join('')}<b>${p.rating.builtin ? '原分' : '得分'}</b></div>
    ${rows.join('')}
    <p class="explain">单项展示经过四舍五入，合计以未舍入值计算。评分不代表实际胜率。</p>`
+}
+function currencyNote({ name, rate, fallback }) {
+  if (fallback) return '未识别游戏币种或汇率，使用英镑原值。'
+  if (name === '英镑') return '按游戏偏好使用英镑。'
+  return `游戏币种为${name}，存档汇率为每英镑 ${Number(rate.toFixed(6))} ${name}。`
 }
 function tabContent(p) {
   if (tab === 4) return acquisition(p)
@@ -149,7 +143,7 @@ function tabContent(p) {
       '国籍 / 地区': p.nation,
       俱乐部: p.club || '未关联',
       身高: p.height + ' cm',
-      存档身价: p.value === 300000000 ? '占位值（3 亿英镑）' : exact(p.value),
+      存档身价: p.value === 300000000 ? '占位值（' + exact(p.value) + '）' : exact(p.value),
       性价比: bargainText(p),
       合同周薪: exact(p.wage),
       当前能力: p.ca,
@@ -161,7 +155,7 @@ function tabContent(p) {
       .join('') +
     `<div class="info nameSource"><span>姓名来源</span><div>${meta.nameSource === 'game' ? '存档及本机 FM27 数据库' : '仅存档，可选择游戏目录补充英文名'} <button class="quiet" id="gameDir">选择游戏目录</button></div></div>
     <p class="note">${bargainDetail(p)} 只使用当前评分和身价，不计潜力与周薪。筛选和编辑不会改变原存档基准。</p>
-    <p class="note">金额按存档英镑原值显示。身价为推断的存档字段，可能与游戏报价区间不同。年龄按存档周日期计算，可能相差数天。未关联俱乐部不一定表示自由身。</p>`
+    <p class="note">${currencyNote(meta.currency)}身价为推断的存档字段，可能与游戏报价区间不同。年龄按存档周日期计算，可能相差数天。未关联俱乐部不一定表示自由身。</p>`
   )
 }
 function englishLabel(p) {
@@ -172,9 +166,11 @@ function playerTitle(p) {
   return esc([p.name, p.english !== p.name && p.english, 'ID ' + p.uid].filter(Boolean).join(' · '))
 }
 function renderProfile(p) {
+  const label = p.rating.goalkeeper ? '门将评分' : useRaw(p) ? '外场原分' : '综合评分'
+  const secondary = useRaw(p) ? '百分比 ' + p.score.toFixed(1) + '%' : '原分 ' + p.rawScore?.toFixed(2)
   $('profile').innerHTML = `<div class="hero">
     <div class="heroTop">${shirt(p)}<div class="playerName"><h2 title="${esc(p.full)}">${esc(p.name)}</h2>${englishLabel(p)}<p>${p.loanedOut ? '外租至 ' : ''}${esc(p.club || '未关联俱乐部')}　·　${esc(p.nation)}</p></div>
-    <div class="heroRating">${p.score.toFixed(1)}<small>${p.rating.goalkeeper ? '门将评分' : '综合评分'}</small>${p.rawScore == null ? '' : `<small title="内置外场权重 v20261225，满分 374.5，不随自定义模板变化">原分 ${p.rawScore.toFixed(2)}</small>`}</div></div>
+    <div class="heroRating">${scoreText(p)}<small>${label}</small>${p.rawScore == null ? '' : `<small title="原分采用内置权重，百分比使用当前模板">${secondary}</small>`}</div></div>
     <div class="heroBottom"><span>${schema.positions[p.best]}　·　${p.age} 岁　·　${p.height} cm</span><button id="edit">${icon('pen')}${p.changed ? '继续编辑' : '编辑球员'}</button></div></div>
     <div class="metrics">${[
       ['当前能力', p.ca],

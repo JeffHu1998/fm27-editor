@@ -2,15 +2,15 @@
 const dealFields = {
   transferIndex: '转会性价比',
   costIndex: '综合性价比',
-  fee: '预计转会费 (万英镑)',
-  cost: '三年成本 (万英镑)',
-  asking: '挂牌参考价 (万英镑)',
-  release: '解约金 (万英镑)',
+  fee: '预计转会费',
+  cost: '三年成本',
+  asking: '挂牌参考价',
+  release: '解约金',
   expiry: '合同到期日',
   loanExpiry: '租借到期日',
   daysLeft: '合同剩余天数',
   listedSince: '挂牌日期',
-  storedAsk: '独立金额 (万英镑)',
+  storedAsk: '独立金额',
 }
 const dealColumns = ['score', 'status', 'fee', 'transferIndex', 'cost', 'costIndex']
 const contractColumns = ['status', 'expiry', 'asking', 'release', 'wage', 'value']
@@ -18,6 +18,7 @@ const dateKeys = ['expiry', 'listedSince', 'loanExpiry']
 const titles = {
   status: '转会状态',
   score: '评分',
+  rawScore: '原分',
   fee: '预计转会费',
   cost: '三年成本',
   asking: '挂牌参考价',
@@ -54,7 +55,7 @@ function costCell(p, key) {
   const n = p[key]
   if (key === 'status')
     return `<td title="${statusText(p)}"><span class="${p.listed ? 'selling' : 'muted'}">${p.status}</span></td>`
-  if (key === 'score') return `<td>${n.toFixed(1)}</td>`
+  if (scoreKeys.includes(key)) return `<td>${scoreText(p)}</td>`
   if (key === 'daysLeft' || dateKeys.includes(key))
     return `<td title="${(key === 'daysLeft' ? p.expiry : n) || '日期未知'}">${n ?? '—'}</td>`
   if (key.endsWith('Index'))
@@ -63,6 +64,7 @@ function costCell(p, key) {
 }
 function dealList(rows, col, extra) {
   const columns = [...(view === 'deals' ? dealColumns : contractColumns)]
+  if (view === 'deals') columns[0] = scoreKey()
   if (extra && !columns.includes(extra)) columns[columns.length - 1] = extra
   $('head').innerHTML =
     '<tr><th>球员 / 俱乐部</th>' + columns.map((key) => col(key, titles[key])).join('') + '</tr>'
@@ -80,26 +82,27 @@ function dealList(rows, col, extra) {
 function fact(k, v) {
   return `<div class="info"><span>${k}</span><b>${esc(v ?? '—')}</b></div>`
 }
+const budgetLimit = key => key === 'weekly' ? 10000000 : 2000000000
 function budget(p) {
   const plan = p.plan || {}
   const row = (key, name, hint) =>
-    `<label>${name}<input type="number" min="0" step="1" max="${key === 'weekly' ? 10000000 : 2000000000}" name="${key}" value="${plan[key] ?? ''}" placeholder="${hint}"></label>`
+    `<label>${name}<input type="number" min="0" step="1" max="${localAmount(budgetLimit(key))}" name="${key}" value="${localAmount(plan[key]) ?? ''}" placeholder="${hint}"></label>`
   return `<form id="budget">
     <div class="pair">${row('fee', '转会费', '自动估算')}${row('weekly', '拟议周薪', '沿用合同周薪')}</div>
     <div class="pair">${row('signing', '签字费', '未知，暂不计')}${row('agent', '经纪费', '未知，暂不计')}</div>
     <div class="pair"><button type="button" id="clearPlan">恢复自动估算</button><button class="primary">应用预算</button></div>
-    <p class="explain">按英镑填入实际报价。可手动填 0 模拟免签。预算只在当前读档期间有效，不写入游戏。</p></form>`
+    <p class="explain">按${meta.currency.name}填入实际报价，换算到存档单位时取整。可手动填 0 模拟免签。预算只在当前读档期间有效，不写入游戏。</p></form>`
 }
 function acquisition(p) {
   const benchmark = (v) =>
-    v == null ? '' : ` 同价位基准 ${v.toFixed(2)} 分，分差 ${(p.score - v).toFixed(2)} 分。`
+    v == null ? '' : ` 百分制同价位基准 ${v.toFixed(2)} 分，分差 ${(p.score - v).toFixed(2)} 分。`
   const missing =
     p.fee == null
       ? p.onLoan
         ? '正在租借，缺少已核实的买断条件。'
         : p.status === '疑似自由身'
           ? '未识别合同和球队，尚不能确认免签。'
-          : '没有可靠报价，零身价和 3 亿英镑特殊值不自动作为转会费。'
+          : '没有可靠报价，零身价和占位值不自动作为转会费。'
       : ''
   const help =
     p.plan?.fee != null
@@ -132,7 +135,7 @@ function acquisition(p) {
     ${fact('签字费 / 经纪费', [p.plan?.signing, p.plan?.agent].map((n) => (n == null ? '未计' : exact(n))).join(' / '))}
     ${fact('三年成本', moneyFull(p.cost))}
     <p class="explain">工资默认按现有合同周薪估算。奖金、税费及未填的附加费用不计入。合同日期按存档周日期计算。</p>
-    <div class="statHead">手动预算 · 英镑</div>${budget(p)}
+    <div class="statHead">手动预算 · ${meta.currency.name}</div>${budget(p)}
   </section>`
 }
 const moneyFull = (n) => (n == null ? '待确认' : exact(n))
@@ -147,7 +150,7 @@ function bindBudget(p) {
     e.preventDefault()
     update(
       Object.fromEntries(
-        [...new FormData(form)].filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)]),
+        [...new FormData(form)].filter(([, v]) => v !== '').map(([k, v]) => [k, storedAmount(Number(v), p.plan?.[k], budgetLimit(k))]),
       ),
     )
   }

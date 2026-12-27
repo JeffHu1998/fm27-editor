@@ -2,8 +2,8 @@
 let schema,
   meta,
   person,
-  tab = 4,
-  view = 'deals',
+  tab = 0,
+  view = 'players',
   page = 0,
   count = 0,
   serial = 0,
@@ -16,25 +16,23 @@ const defaults = () => ({
   nation: '',
   transfer: '',
   pricing: '',
-  sort: view === 'contracts' ? 'expiry' : 'score',
+  sort: view === 'contracts' ? 'expiry' : scoreKey(),
   desc: view !== 'contracts',
   edited: false,
 })
-let query = defaults()
+let query
 const fields = {
-  score: '综合评分',
   rawScore: '外场原分 (374.5)',
+  score: '百分比 (100)',
   ...dealFields,
   bargain: '身价性价比',
   ca: '当前能力 CA',
   pa: '潜在能力 PA',
   age: '年龄',
   height: '身高 (cm)',
-  value: '身价 (万英镑)',
-  wage: '周薪 (英镑)',
+  value: '身价',
+  wage: '周薪',
 }
-const factor = (k) =>
-  ['value', 'fee', 'cost', 'release', 'asking', 'storedAsk'].includes(k) ? 10000 : 1
 function notice(message, title = '操作未完成') {
   $('noticeTitle').textContent = title
   $('message').textContent = message
@@ -61,6 +59,7 @@ async function openFile(auto = false) {
     const result = await call('open', auto)
     if (!result) return
     meta = result
+    const currencyInfo = currencyLabels()
     updateIntake(meta)
     const labels = new Map()
     $('candidateList').replaceChildren(
@@ -72,8 +71,8 @@ async function openFile(auto = false) {
     )
     $('poolBar').hidden = false
     $('file').innerHTML =
-      icon('file') + '<span>' + esc(meta.file) + '</span><small> · ' + meta.date + '</small>'
-    $('file').title = meta.path + '　读取耗时 ' + meta.seconds + ' 秒'
+      icon('file') + '<span>' + esc(meta.file) + '</span><small> · ' + meta.date + ' · ' + meta.currency.name + (meta.currency.fallback ? '（回退）' : '') + '</small>'
+    $('file').title = meta.path + '　读取耗时 ' + meta.seconds + ' 秒　' + currencyInfo
     tab = view === 'players' ? 0 : 4
     await reset()
   })
@@ -156,17 +155,16 @@ async function changePool(pool, pick = false) {
 async function reset() {
   if ($('candidateList').options.length) $('candidateList').selectedIndex = 0
   $('position').value = 'outfield'
+  syncScoreMode()
   $('gender').value = $('text').value = $('age').value = ''
   query = defaults()
   await refresh()
 }
 function filters() {
-  const convert = (k, v) =>
-    v == null || dateKeys.includes(k) ? v : factor(k) === 1 ? v : Math.round(v * 10000)
   const ranges = query.ranges.map((r) => ({
     key: r.key,
-    min: convert(r.key, r.min),
-    max: convert(r.key, r.max),
+    min: storedLimit(r.key, r.min, false),
+    max: storedLimit(r.key, r.max, true),
   }))
   const age = Number($('age').value)
   if (age) ranges.push({ key: 'age', min: age < 0 ? -age : null, max: age > 0 ? age : null })
@@ -229,7 +227,7 @@ function chips() {
   )
 }
 function renderList(result) {
-  const extra = !['ca', 'pa', 'score', 'age', 'value', 'bargain'].includes(query.sort)
+  const extra = !['ca', 'pa', ...scoreKeys, 'age', 'value', 'bargain'].includes(query.sort)
     ? query.sort
     : null
   const col = (key, title) =>
@@ -248,7 +246,7 @@ function renderList(result) {
       col('ca', 'CA') +
       col('pa', 'PA') +
       col(extra || 'value', extra ? fields[extra].split(' ')[0] : '身价') +
-      col('score', '评分') +
+      col(scoreKey(), titles[scoreKey()]) +
       col('bargain', '性价比') +
       '</tr>'
     $('head').querySelector('[data-sort="bargain"]').title = bargainHelp
@@ -257,8 +255,8 @@ function renderList(result) {
         (p) => `<tr data-id="${p.eid}">
    <td title="${playerTitle(p)}"><b>${p.changed ? '✎ ' : ''}${esc(p.name)}</b>${englishLabel(p)}<small>${p.loanedOut ? '<em>外租</em>' : ''}${esc(p.nation)}</small></td>
    <td>${p.age}</td><td>${schema.positions[p.best]}</td><td title="${esc(p.club)}">${esc(p.club || '—')}</td>
-   <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra ?? '—') : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : extra === 'rawScore' ? asIndex(p.rawScore) : p.extra) : valuation(p.value)}</td>
-   <td><span class="rank ${p.score < 60 ? 'mid' : ''}">${p.score.toFixed(1)}</span></td>
+   <td>${p.ca}</td><td>${p.pa}</td><td title="${extra ? (extra === 'wage' ? exact(p.wage) : p.extra ?? '—') : exact(p.value)}">${extra ? (extra === 'wage' ? money(p.wage) : p.extra) : valuation(p.value)}</td>
+   <td><span class="rank ${(useRaw(p) ? p.rawScore < 374.5 * 0.6 : p.score < 60) ? 'mid' : ''}">${scoreText(p)}</span></td>
    <td class="bargain ${p.bargain >= 90 ? 'high' : ''}" title="${bargainDetail(p)}">${bargainText(p)}</td></tr>`,
       )
       .join('')
@@ -356,25 +354,28 @@ function addRange({ key = 'value', min = null, max = null } = {}) {
 }
 function filterDialog() {
   const f = $('filterForm').elements
+  const scores = [scoreKey()]
+  if ($('position').value !== '0') scores.push(scoreKey() === 'score' ? 'rawScore' : 'score')
   f.club.value = query.club
   f.nation.value = query.nation
   f.transfer.value = query.transfer
   f.pricing.value = query.pricing
   f.sort.innerHTML = options(true)
+  f.sort.querySelector('[value="rawScore"]').disabled = $('position').value === '0'
   f.sort.value = query.sort
   f.direction.value = query.desc ? '1' : '0'
   $('conditions').replaceChildren()
   if (query.ranges.length) query.ranges.forEach(addRange)
   else
     (view === 'players'
-      ? ['value', 'bargain', 'score', 'rawScore', 'ca', 'pa', 'a38']
+      ? ['value', 'bargain', ...scores, 'ca', 'pa', 'a38']
       : view === 'contracts'
-        ? ['expiry', 'asking', 'release', 'wage', 'score']
-        : ['fee', 'transferIndex', 'cost', 'costIndex', 'score']
+        ? ['expiry', 'asking', 'release', 'wage', scoreKey()]
+        : ['fee', 'transferIndex', 'cost', 'costIndex', scoreKey()]
     ).forEach((key) => addRange({ key }))
   $('filters').showModal()
 }
-function applyFilter(e) {
+async function applyFilter(e) {
   e.preventDefault()
   const f = e.target.elements,
     ranges = []
@@ -386,28 +387,30 @@ function applyFilter(e) {
     if (min != null && max != null && min > max) return notice('最低值不能大于最高值。')
     ranges.push({ key: key.value, min, max })
   }
+  if (scoreKeys.includes(f.sort.value) && f.sort.value !== scoreKey() && $('position').value !== '0')
+    await setScoreMode(f.sort.value)
   Object.assign(query, {
     ranges,
     club: f.club.value.trim(),
     nation: f.nation.value.trim(),
     transfer: f.transfer.value,
     pricing: f.pricing.value,
-    sort: f.sort.value,
+    sort: scoreKeys.includes(f.sort.value) ? scoreKey() : f.sort.value,
     desc: f.direction.value === '1',
   })
   if (
-    ![...dealColumns, ...contractColumns].includes(query.sort) &&
+    ![...dealColumns, ...contractColumns, ...scoreKeys].includes(query.sort) &&
     !Object.hasOwn(dealFields, query.sort)
   )
     view = 'players'
-  else if (query.sort !== 'score' && query.sort !== 'status') {
+  else if (!scoreKeys.includes(query.sort) && query.sort !== 'status') {
     if ([...dateKeys, 'daysLeft', 'asking', 'storedAsk', 'release'].includes(query.sort))
       view = 'contracts'
     else if (['fee', 'cost', 'transferIndex', 'costIndex'].includes(query.sort)) view = 'deals'
     else if (view === 'deals') view = 'players'
   } else if (query.sort === 'status' && view === 'players') view = 'contracts'
   else if (
-    query.sort === 'score' &&
+    scoreKeys.includes(query.sort) &&
     (view === 'contracts' ||
       query.pricing ||
       query.transfer ||
@@ -425,8 +428,7 @@ function editDialog(target) {
   const person = target
   $('restore').disabled = !target.changed
   $('editTitle').textContent = '编辑 · ' + person.name
-  const raw = p => p.rawScore == null ? '' : '　原分 ' + p.rawScore.toFixed(2)
-  $('scorePreview').textContent = `评分 ${person.score.toFixed(1)}${raw(person)}　性价比 ${bargainText(person)}`
+  $('scorePreview').textContent = `评分 ${scoreText(person)}　性价比 ${bargainText(person)}`
   let version = 0
   $('editFields').oninput = async () => {
     const seq = ++version
@@ -436,19 +438,19 @@ function editDialog(target) {
       $('scorePreview').textContent = '属性须为 1–20 的整数'
       return
     }
-    const value = fields.value.disabled ? person.value : fields.value.valueAsNumber
+    const value = fields.value.disabled ? person.value : storedAmount(fields.value.valueAsNumber, person.value, 300000000)
     if (!fields.value.disabled && !fields.value.validity.valid) {
-      $('scorePreview').textContent = '请输入 0 至 3 亿之间的整数身价'
+      $('scorePreview').textContent = '请输入 0 至 ' + exact(300000000) + ' 之间的整数身价'
       return
     }
     const next = await call('preview', { id: person.eid, attrs: levels, value })
     if (seq === version)
       $('scorePreview').textContent =
-        `评分 ${person.score.toFixed(1)} → ${next.score.toFixed(1)}${raw(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
+        `评分 ${scoreText(person)} → ${scoreText(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
   }
   $('editFields').innerHTML =
     `<p class="note">属性范围 1–20。应用后会重新评分，点击“另存副本”才会生成新的 .fm 文件。写档功能为实验性，尚未验证游戏内载入。</p>
-   <div class="editGrid"><label>存档身价（英镑）<input type="number" min="0" max="300000000" name="value" value="${person.value ?? ''}" ${person.value == null || person.value > 300000000 ? 'disabled title="身价未知或超过可编辑范围"' : 'required'}></label>
+   <div class="editGrid"><label>存档身价（${meta.currency.name}）<input type="number" min="0" max="${localAmount(300000000)}" name="value" value="${localAmount(person.value) ?? ''}" ${person.value == null || person.value > 300000000 ? 'disabled title="身价未知或超过可编辑范围"' : 'required'}></label>
    ${Object.entries(schema.groups)
      .map(
        ([k, ids]) =>
@@ -468,9 +470,23 @@ function editDialog(target) {
 }
 async function edit(values) {
   const id = editTarget.eid
+  if (values.value != null) values.value = storedAmount(values.value, editTarget.value, 300000000)
   await call('edit', { id, values })
   $('editor').close()
   await refresh(page, id)
+}
+function syncScoreMode() {
+  const control = $('scoreMode')
+  control.disabled = $('position').value === '0'
+  control.value = scoreKey()
+  if (scoreKeys.includes(query?.sort)) query.sort = scoreKey()
+}
+async function setScoreMode(mode) {
+  try {
+    schema.settings.scoreMode = await call('scoreMode', mode)
+  } finally {
+    syncScoreMode()
+  }
 }
 async function init() {
   schema = await call('init')
@@ -480,6 +496,12 @@ async function init() {
     new Option('全部位置(排除门将)', 'outfield'),
     ...positionOrder.map(i => new Option(schema.positions[i], String(i))),
   )
+  query = defaults()
+  syncScoreMode()
+  $('scoreMode').onchange = async e => {
+    await setScoreMode(e.target.value)
+    await refresh()
+  }
   $('open').onclick = () => openFile()
   $('showIntake').onclick = () => openIntake(meta)
   for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
@@ -501,7 +523,11 @@ async function init() {
     clearTimeout(timer)
     timer = setTimeout(() => refresh(), 165)
   }
-  $('age').onchange = $('position').onchange = $('gender').onchange = () => refresh()
+  $('age').onchange = $('gender').onchange = () => refresh()
+  $('position').onchange = () => {
+    syncScoreMode()
+    refresh()
+  }
   $('prev').onclick = () => refresh(page - 1)
   $('next').onclick = () => refresh(page + 1)
   $('jump').onfocus = (e) => e.target.select()
@@ -526,9 +552,9 @@ async function init() {
           ? ['score', 'rawScore', 'age', 'ca', 'pa', 'value', 'bargain']
           : view === 'contracts'
             ? contractColumns
-            : dealColumns
+            : [scoreKey(), ...dealColumns.slice(1)]
       if (!visible.includes(query.sort)) {
-        query.sort = view === 'contracts' ? 'expiry' : 'score'
+        query.sort = view === 'contracts' ? 'expiry' : scoreKey()
         query.desc = view !== 'contracts'
       }
       refresh()
@@ -539,6 +565,7 @@ async function init() {
   $('clear').onclick = () => {
     $('conditions').replaceChildren()
     $('filterForm').reset()
+    $('filterForm').elements.sort.value = defaults().sort
   }
   $('editForm').onsubmit = (e) => {
     e.preventDefault()

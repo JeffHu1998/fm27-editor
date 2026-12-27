@@ -1090,6 +1090,24 @@ dialog form {
   color: var(--green);
   margin-left: 12px;
 }
+#scoreMode {
+  height: 35px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+#list[data-view='players'] :is(th, td):nth-last-child(2) {
+  width: 10%;
+  padding: 0 2px;
+}
+#list[data-view='players'] .rank {
+  padding: 4px;
+  font-size: 13px;
+}
+@media (max-width: 1320px) {
+  .title:has(#edited:not([hidden])) #total { display: none; }
+  #list[data-view='players'] .rank { font-size: 12px; padding: 4px 2px; }
+  #scoreMode { padding: 0 3px; }
+}
 #views {
   display: flex;
   gap: 2px;
@@ -1125,7 +1143,7 @@ dialog form {
   padding-left: 16px;
 }
 #list[data-view='deals'] :is(th, td):nth-child(2) {
-  width: 8%;
+  width: 10%;
 }
 #list[data-view='deals'] :is(th, td):nth-child(3) {
   width: 12%;

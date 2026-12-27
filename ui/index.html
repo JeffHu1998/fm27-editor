@@ -31,10 +31,14 @@
           <h1>球员数据库</h1>
           <span id="total"></span>
           <nav id="views" aria-label="列表视图">
-            <button data-view="players">能力</button>
+            <button data-view="players" class="active">能力</button>
             <button data-view="contracts">合同</button>
-            <button data-view="deals" class="active">引援</button>
+            <button data-view="deals">引援</button>
           </nav>
+          <select id="scoreMode" aria-label="评分显示" title="外场原分按内置权重计算，百分比使用当前评分模板。门将始终使用百分制。">
+            <option value="rawScore">外场原分</option>
+            <option value="score">百分比</option>
+          </select>
           <span class="spacer"></span><button class="quiet" id="edited" hidden></button
           ><button class="quiet" id="reset">重置筛选</button>
         </div>
@@ -194,7 +198,7 @@
           <div id="conditions"></div>
           <button type="button" id="add">＋ 添加条件</button>
           <p class="explain marketHelp">
-            价格按万英镑筛选，周薪按英镑。转会性价比仅比较转会费，综合性价比按三年引援成本比较。最低填 90
+            <span id="priceUnits"></span>转会性价比仅比较转会费，综合性价比按三年引援成本比较。最低填 90
             可找出约前 10%。未知值不参与范围筛选。
           </p>
           <div class="divider">结果排序</div>
@@ -256,6 +260,7 @@
       <p id="message"></p>
       <button class="primary close">知道了</button>
     </dialog>
+    <script src="display.js"></script>
     <script src="profile.js"></script>
     <script src="deals.js"></script>
     <script src="settings.js"></script>
