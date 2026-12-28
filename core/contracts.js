@@ -167,6 +167,7 @@ function readContract(b, eid, end, p, teams, today, controlling) {
     return {
       team,
       wage: u(b, t + 12),
+      contractStart: label(selected.start),
       expiry: label(expiry),
       daysLeft: expiry == null ? null : expiry - today,
       listed,
@@ -197,6 +198,7 @@ function readContract(b, eid, end, p, teams, today, controlling) {
   return {
     team: null,
     wage: null,
+    contractStart: null,
     expiry: null,
     daysLeft: null,
     listed: false,

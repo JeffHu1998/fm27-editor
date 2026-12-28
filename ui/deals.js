@@ -6,6 +6,7 @@ const dealFields = {
   cost: '三年成本',
   asking: '挂牌参考价',
   release: '解约金',
+  contractStart: '合同起始日',
   expiry: '合同到期日',
   loanExpiry: '租借到期日',
   daysLeft: '合同剩余天数',
@@ -14,7 +15,7 @@ const dealFields = {
 }
 const dealColumns = ['score', 'status', 'fee', 'transferIndex', 'cost', 'costIndex']
 const contractColumns = ['status', 'expiry', 'asking', 'release', 'wage', 'value']
-const dateKeys = ['expiry', 'listedSince', 'loanExpiry']
+const dateKeys = ['contractStart', 'expiry', 'listedSince', 'loanExpiry']
 const titles = {
   status: '转会状态',
   score: '评分',
@@ -23,6 +24,7 @@ const titles = {
   cost: '三年成本',
   asking: '挂牌参考价',
   release: '解约金',
+  contractStart: '合同起始',
   expiry: '合同到期',
   loanExpiry: '租借到期',
   daysLeft: '剩余天数',
@@ -123,6 +125,7 @@ function acquisition(p) {
     <div class="statHead">转会与合同</div>
     ${fact('转会状态', statusText(p))}${fact('签约俱乐部', p.owner || '未知')}
     ${p.onLoan ? fact('租借球队', p.loanClub || '未知') + fact('租借到期', p.loanExpiry) : ''}
+    ${fact('合同起始', p.contractStart || '未知')}
     ${fact('合同到期', p.expiry ? p.expiry + '　' + (p.daysLeft >= 0 ? '约剩 ' + p.daysLeft + ' 天' : '已到期') : '未知')}
     ${p.listed ? fact('挂牌日期', p.listedSince) : ''}
     ${fact('挂牌参考价', p.asking != null ? exact(p.asking) + '　记录于 ' + p.offerDate : p.listed ? '已挂牌，价格未知' : '—')}

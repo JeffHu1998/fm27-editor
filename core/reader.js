@@ -340,6 +340,7 @@ function parse(b, scoring = rate, managerId, regeneration) {
       clubFull: club?.full,
       team: contract.team,
       wage: contract.wage,
+      contractStart: contract.contractStart,
       expiry: contract.expiry,
       daysLeft: contract.daysLeft,
       listed: contract.listed,

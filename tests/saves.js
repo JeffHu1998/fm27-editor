@@ -88,6 +88,7 @@ function verify(file, roundtrip) {
       assert.ok(p.listed && p.owner && p.offerDate >= p.listedSince)
       assert.ok(Date.parse(p.offerDate) <= week + 6 * 86400000)
     }
+    if (p.contractStart) assert.ok(Date.parse(p.contractStart) <= week)
     if (p.expiry) assert.equal(p.daysLeft, (Date.parse(p.expiry) - week) / 86400000)
     if (p.onLoan || p.daysLeft < 0) assert.equal(p.fee, null)
     if (p.loanExpiry) assert.ok(p.onLoan)
@@ -205,7 +206,7 @@ function verify(file, roundtrip) {
     assert.equal(after.attrs[57], values.a57)
     assert.equal(after.score, roster.detail(player.eid).score)
     assert.equal(after.rawScore, roster.detail(player.eid).rawScore)
-    for (const key of ['uid', 'gender', 'name', 'clubUid', 'owner', 'expiry', 'release', 'asking', 'status', 'wage', 'storedAsk'])
+    for (const key of ['uid', 'gender', 'name', 'clubUid', 'owner', 'contractStart', 'expiry', 'release', 'asking', 'status', 'wage', 'storedAsk'])
       assert.equal(after[key], player[key])
     assert.ok(fs.readFileSync(path.join(dir, file)).equals(raw))
     console.log('Round trip OK.', entries.length, 'members')

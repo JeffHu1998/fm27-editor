@@ -59,14 +59,17 @@ test('renewals use effective start, not join date, position or future terms', ()
   add(1, 10, 250)
   add(1, 180, 900, 2030)
   assert.equal(read().wage, 500)
+  assert.equal(read().contractStart, '2026-01-20')
   assert.equal(read().expiry, '2029-06-30')
 })
 test('a secondary registration alone has no wage and a controlled B team is not a loan', () => {
   const { add, read } = contractFixture(2)
   add(2, 20, null)
   assert.equal(read().wage, null)
+  assert.equal(read().contractStart, null)
   assert.equal(read().expiry, null)
   add(1, 10, 350)
+  assert.equal(read().contractStart, '2026-01-10')
   assert.equal(read().onLoan, true)
   assert.equal(read().loanExpiry, '2027-06-30')
   assert.equal(read(true).onLoan, false)
@@ -158,6 +161,7 @@ test('combined filters, missing last, edits and plans invalidate cached ranking 
     value: eid === 3 ? null : 5000 * eid,
     listed: eid !== 3,
     asking: eid === 1 ? 4000 : null,
+    contractStart: eid === 3 ? null : '2026-01-0' + eid,
     expiry: eid === 3 ? null : '2027-06-0' + eid,
     daysLeft: eid === 3 ? null : eid * 100,
   }))
@@ -166,6 +170,14 @@ test('combined filters, missing last, edits and plans invalidate cached ranking 
   const ids = (q) => r.query(q).rows.map((x) => x.eid)
   assert.deepEqual(ids(q), [1, 2, 3])
   assert.deepEqual(ids({ ...q, desc: true }), [2, 1, 3])
+  assert.deepEqual(ids({ sort: 'contractStart' }), [2, 1, 3])
+  assert.deepEqual(ids({ sort: 'contractStart', desc: false }), [1, 2, 3])
+  assert.deepEqual(ids({ ranges: [{ key: 'contractStart', min: '2026-01-02' }] }), [2])
+  assert.deepEqual(ids({ ranges: [{ key: 'contractStart', max: '2026-01-01' }] }), [1])
+  assert.deepEqual(ids({ ranges: [
+    { key: 'contractStart', min: '2026-01-01', max: '2026-01-02' },
+    { key: 'expiry', max: '2027-06-01' },
+  ] }), [1])
   assert.deepEqual(ids({ sort: 'expiry' }), [2, 1, 3])
   assert.deepEqual(
     ids({

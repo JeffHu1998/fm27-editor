@@ -369,7 +369,7 @@ function filterDialog() {
     (view === 'players'
       ? ['value', 'bargain', ...scores, 'ca', 'pa', 'a38']
       : view === 'contracts'
-        ? ['expiry', 'asking', 'release', 'wage', scoreKey()]
+        ? ['contractStart', 'expiry', 'asking', 'release', 'wage', scoreKey()]
         : ['fee', 'transferIndex', 'cost', 'costIndex', scoreKey()]
     ).forEach((key) => addRange({ key }))
   $('filters').showModal()

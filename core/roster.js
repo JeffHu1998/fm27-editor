@@ -23,6 +23,7 @@ const fields = new Set([
   'asking',
   'storedAsk',
   'daysLeft',
+  'contractStart',
   'expiry',
   'listedSince',
   'loanExpiry',
@@ -61,6 +62,7 @@ function summary(p, changed) {
     loanListed: p.loanListed,
     onLoan: p.onLoan,
     listedSince: p.listedSince,
+    contractStart: p.contractStart,
     expiry: p.expiry,
     daysLeft: p.daysLeft,
     loanExpiry: p.loanExpiry,
@@ -226,7 +228,7 @@ class Roster {
           b = sort === 'value' ? marketValue(y.value) : idx < 0 ? y[sort] : y.attrs[idx]
         if (a == null || b == null) return (a == null) - (b == null)
         if (sort === 'status') return direction * byStatus(a, b) || y.score - x.score
-        if (sort === 'expiry' || sort === 'listedSince' || sort === 'loanExpiry')
+        if (sort === 'contractStart' || sort === 'expiry' || sort === 'listedSince' || sort === 'loanExpiry')
           return direction * ((a > b) - (a < b)) || y.score - x.score
         if (basis && a === b) {
           const gap = x.score - x[basis] - (y.score - y[basis])
