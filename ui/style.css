@@ -531,6 +531,12 @@ footer button {
   font: 21px/1 'Segoe UI';
   border-radius: 6px;
 }
+#exportList {
+  width: auto;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--green);
+}
 #page {
   min-width: 68px;
   text-align: center;

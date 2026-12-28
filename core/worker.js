@@ -10,6 +10,7 @@ const { parse } = require('./reader')
 const { regeneration } = require('./intake')
 const { Roster } = require('./roster')
 const { humanManager, managedSquad, importLists } = require('./collections')
+const { exportList } = require('./export-list')
 const { savedCandidates } = require('./candidates')
 const { englishNames, findDatabase } = require('./game-db')
 const { startNames } = require('./name-worker')
@@ -79,6 +80,7 @@ const handlers = {
     roster.last = null
     return { nameSource: 'game', englishCount: roster.players.filter(p => p.english).length }
   },
+  exportList: ({ query, file }) => exportList(roster, query, file),
   shortlist(files) {
     check(roster, '请先读取存档')
     const { members, info } = importLists(files, roster.players)

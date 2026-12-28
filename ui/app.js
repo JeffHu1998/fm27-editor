@@ -271,6 +271,7 @@ function renderList(result) {
     (count ? num(page * 80 + 1) + ' – ' + num(page * 80 + result.rows.length) + ' / ' : '') +
     num(count) +
     ' 人'
+  $('exportList').disabled = !count
   $('jump').disabled = !count
   $('jump').value = count ? page + 1 : 0
   $('page').textContent = '/ ' + num(Math.ceil(count / 80))
@@ -283,6 +284,7 @@ function renderList(result) {
 }
 async function refresh(next = 0, keep = null) {
   if (!meta) return
+  $('exportList').disabled = true
   const seq = ++serial
   selection++
   page = next
@@ -504,6 +506,12 @@ async function init() {
   for (const el of $('poolBar').querySelectorAll('[data-pool]')) {
     el.onclick = () => changePool(el.dataset.pool)
   }
+  $('exportList').onclick = () =>
+    busy('正在导出候选名单…', async () => {
+      const result = await call('exportList', filters())
+      if (result) notice('在 FM27 的「招募 → 候选名单」中载入这份文件。\n' + result.file,
+        '已导出 ' + num(result.count) + ' 名球员')
+    })
   $('chooseList').onclick = () => changePool('shortlist', true)
   $('candidateList').onchange = () => changePool($('candidateList').value)
   $('exitCandidates').onclick = () => changePool('all')

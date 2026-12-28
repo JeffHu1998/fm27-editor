@@ -142,6 +142,24 @@ const actions = {
       return names
     } finally { loading = false }
   },
+  async exportList(query) {
+    if (loading || !source) return
+    loading = true
+    try {
+      const folder = shortlistFolder(source, app.getPath('documents'))
+      fs.mkdirSync(folder, { recursive: true })
+      const now = new Date()
+      const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+        .toISOString().slice(0, 19).replace('T', ' ').replaceAll(':', '')
+      const { filePath, canceled } = await dialog.showSaveDialog(win, {
+        title: '导出候选名单（全部筛选结果）',
+        defaultPath: path.join(folder, '球探名单 ' + stamp + '.fmf'),
+        filters: [{ name: 'FM27 候选名单', extensions: ['fmf'] }],
+        properties: ['dontAddToRecent'],
+      })
+      if (!canceled) return await request('exportList', { query, file: filePath })
+    } finally { loading = false }
+  },
   async shortlist(pick) {
     if (loading || !source) return
     const folder = shortlistFolder(source, app.getPath('documents'))
