@@ -59,6 +59,7 @@ async function openFile(auto = false) {
     const result = await call('open', auto)
     if (!result) return
     meta = result
+    allocationPreferences.clear()
     const currencyInfo = currencyLabels()
     updateIntake(meta)
     const labels = new Map()
@@ -421,54 +422,101 @@ async function applyFilter(e) {
   $('filters').close()
   refresh()
 }
+// Keep lock preferences per player until the next save is loaded.
+const allocationPreferences = new Map()
+function allocationControls(player, youth) {
+  const key = youth ? 'youth-' + player.uid : 'player-' + player.eid
+  const prefs = allocationPreferences.get(key) || {
+    locked: new Set([24, 25, 41, 44, 47, 48, 49, ...player.attrs.slice(54).map((_, i) => 54 + i)]),
+    reserve: 0,
+  }
+  allocationPreferences.set(key, prefs)
+  const fields = $('editForm').elements
+  const locks = []
+  for (let i = 0; i < player.attrs.length; i++) {
+    const input = fields['a' + i]
+    const row = input.parentElement
+    row.className = 'attributeField'
+    const label = document.createElement('label')
+    label.className = 'pin'
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.checked = prefs.locked.has(i)
+    box.setAttribute('aria-label', '固定' + schema.names[i])
+    box.oninput = () => {
+      if (box.checked) prefs.locked.add(i)
+      else prefs.locked.delete(i)
+    }
+    label.append(box, '固定')
+    const item = document.createElement('div')
+    item.className = 'attributeItem'
+    row.before(item)
+    item.append(row, label)
+    locks.push(box)
+  }
+  $('reserve').value = prefs.reserve
+  $('clearPins').onclick = () => {
+    for (const box of locks) box.checked = false
+    prefs.locked.clear()
+    $('editFields').dispatchEvent(new Event('input'))
+  }
+  return () => {
+    const reserve = $('reserve').valueAsNumber
+    if ($('reserve').validity.valid) prefs.reserve = reserve
+    $('clearPins').textContent = '取消全部固定（' + prefs.locked.size + '）'
+    return {
+      ...(youth ? { uid: player.uid, ca: fields.ca.valueAsNumber } : { id: player.eid, ca: player.ca }),
+      reserve,
+      levels: player.attrs.map((_, i) => fields['a' + i].valueAsNumber),
+      locked: [...prefs.locked],
+    }
+  }
+}
+
 let editTarget
 function editDialog(target, onIntake) {
   const youth = !!onIntake
-  $('randomize').hidden = !youth
   editTarget = { ...target, onIntake }
   const person = target
   $('restore').disabled = !target.changed
   $('editTitle').textContent = '编辑 · ' + person.name
   $('scorePreview').textContent = youth ? '' : `评分 ${scoreText(person)}　性价比 ${bargainText(person)}`
   const session = editTarget
-  let version = 0, youthInput
+  let version = 0, readInputs
   function showBudget(rca, q) {
     const left = q.ca - q.reserve - rca
-    $('scorePreview').textContent = 'RCA ' + rca + (q.reserve ? ' + 预留 ' + q.reserve : '') +
+    $('budgetPreview').classList.toggle('over', left < 0)
+    $('budgetPreview').textContent = 'CA ' + q.ca + ' · RCA ' + rca + (q.reserve ? ' + 预留 ' + q.reserve : '') +
       (left === 0 ? ' · 已平衡' : left > 0 ? ' · 剩余 ' + left : ' · 超出 ' + -left)
   }
   $('editFields').oninput = async () => {
     const seq = ++version
     const fields = $('editForm').elements
+    const q = readInputs()
+    $('budgetPreview').classList.remove('over')
+    $('scorePreview').textContent = ''
+    const invalidCA = youth && q.ca > fields.pa.valueAsNumber
+    if (!$('editForm').checkValidity() || invalidCA || q.reserve >= q.ca) {
+      $('budgetPreview').textContent = invalidCA ? 'CA 不能高于 PA' :
+        q.reserve >= q.ca ? '预留须低于 CA' : '请检查输入范围'
+      return
+    }
     if (youth) {
-      const q = youthInput()
-      if (!$('editForm').checkValidity() || q.ca > fields.pa.valueAsNumber || q.reserve >= q.ca) {
-        $('scorePreview').textContent = q.ca > fields.pa.valueAsNumber ? 'CA 不能高于 PA' :
-          q.reserve >= q.ca ? '预留须低于 CA' : '请检查输入范围'
-        return
-      }
       const rca = await call('youthBudget', q)
       if (seq === version && editTarget === session) showBudget(rca, q)
       return
     }
-    const levels = person.attrs.map((_, i) => fields['a' + i].valueAsNumber)
-    if (levels.some((n) => !Number.isInteger(n) || n < 1 || n > 20)) {
-      $('scorePreview').textContent = '属性须为 1–20 的整数'
-      return
-    }
     const value = fields.value.disabled ? person.value : storedAmount(fields.value.valueAsNumber, person.value, 300000000)
-    if (!fields.value.disabled && !fields.value.validity.valid) {
-      $('scorePreview').textContent = '请输入 0 至 ' + exact(300000000) + ' 之间的整数身价'
-      return
-    }
-    const next = await call('preview', { id: person.eid, attrs: levels, value })
-    if (seq === version)
-      $('scorePreview').textContent =
-        `评分 ${scoreText(person)} → ${scoreText(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
+    const next = await call('preview', { id: person.eid, attrs: q.levels, value, withBudget: true })
+    if (seq !== version || editTarget !== session) return
+    showBudget(next.rca, q)
+    $('scorePreview').textContent =
+      `评分 ${scoreText(person)} → ${scoreText(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
   }
-  const intro = youth
-    ? '<p class="note">勾选「固定」保留当前输入。随机分配按位置、双脚和全部固定值估算 RCA。五项隐藏属性原权重为 0，可手动预留额外 CA。预留仅影响分配，不修改存档 CA。</p><div class="pinTools"><label>隐藏属性预留 CA <input id="reserve" type="number" min="0" max="199" required></label><button type="button" id="clearPins"></button></div>'
-    : '<p class="note">属性可填 1–20。点「应用修改」后，用「另存副本」保存。副本尚未在游戏中验证，请保留原档。</p>'
+  const intro = '<p class="note">勾选「固定」保留当前输入。' +
+    (youth ? '按所填 CA 分配。' : '按当前 CA 分配，不修改 CA、PA 或身价。') +
+    '双脚按位置计入 RCA，其他隐藏属性权重为 0。预留仅减少分配预算。应用后请另存副本，保留原档。</p>' +
+    '<div class="pinTools"><label>隐藏属性预留 CA <input id="reserve" type="number" min="0" max="199" required></label><button type="button" id="clearPins"></button></div>'
   const primary = youth
     ? '<h3>能力 · 1–200</h3>' + ['ca', 'pa'].map(k =>
       '<label>' + (k === 'ca' ? '当前能力 CA' : '潜在能力 PA') +
@@ -489,20 +537,19 @@ function editDialog(target, onIntake) {
            .join(''),
      )
      .join('')}</div>`
-  if (youth) {
-    youthInput = youthControls(person)
-    $('editFields').oninput()
-  }
+  readInputs = allocationControls(person, youth)
+  $('editFields').oninput()
   $('randomize').onclick = async () => {
     if (!$('editForm').reportValidity()) return
-    const q = youthInput()
-    if (q.ca > $('editForm').elements.pa.valueAsNumber) return notice('CA 不能高于 PA')
+    const q = readInputs()
+    if (youth && q.ca > $('editForm').elements.pa.valueAsNumber) return notice('CA 不能高于 PA')
     const seq = ++version
     const result = await call('allocate', q)
     if (seq !== version || editTarget !== session || !$('editor').open) return
     const fields = $('editForm').elements
     for (const [key, value] of Object.entries(result.attrs)) fields[key].value = value
-    showBudget(result.rca, q)
+    if (youth) showBudget(result.rca, q)
+    else await $('editFields').oninput()
   }
   $('editor').showModal()
   $('editFields').scrollTop = 0

@@ -1,51 +1,5 @@
 'use strict'
 
-// Keep lock preferences per player until the next save is loaded.
-const intakePreferences = new WeakMap()
-function youthControls(player) {
-  const prefs = intakePreferences.get(player) || { locked: new Set([24, 25, 41, 44, 47, 48, 49]), reserve: 0 }
-  intakePreferences.set(player, prefs)
-  const fields = $('editForm').elements
-  const locks = []
-  for (let i = 0; i < 54; i++) {
-    const input = fields['a' + i]
-    const row = input.parentElement
-    row.className = 'youthAttr'
-    const label = document.createElement('label')
-    label.className = 'pin'
-    const box = document.createElement('input')
-    box.type = 'checkbox'
-    box.checked = prefs.locked.has(i)
-    box.setAttribute('aria-label', '固定' + schema.names[i])
-    box.oninput = () => {
-      if (box.checked) prefs.locked.add(i)
-      else prefs.locked.delete(i)
-    }
-    label.append(box, '固定')
-    const item = document.createElement('div')
-    item.className = 'youthItem'
-    row.before(item)
-    item.append(row, label)
-    locks.push(box)
-  }
-  $('reserve').value = prefs.reserve
-  $('clearPins').onclick = () => {
-    for (const box of locks) box.checked = false
-    prefs.locked.clear()
-    $('editFields').dispatchEvent(new Event('input'))
-  }
-  return () => {
-    const reserve = $('reserve').valueAsNumber
-    if ($('reserve').validity.valid) prefs.reserve = reserve
-    $('clearPins').textContent = '取消全部固定（' + prefs.locked.size + '）'
-    return {
-      uid: player.uid, ca: fields.ca.valueAsNumber, reserve,
-      levels: player.attrs.map((_, i) => fields['a' + i].valueAsNumber),
-      locked: [...prefs.locked],
-    }
-  }
-}
-
 function updateIntake({ intake }) {
   const n = intake?.length || 0
   $('showIntake').textContent = n ? '青训预览 ' + n : '青训预览'

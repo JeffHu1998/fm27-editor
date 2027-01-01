@@ -101,7 +101,7 @@ const handlers = {
     const { rca } = budget(intake.rows.get(uid), levels, reserve)
     return rca
   },
-  allocate: q => allocate(intake.rows.get(q.uid), q.ca, roster.players, Math.random, q),
+  allocate: q => q.id != null ? roster.allocate(q) : allocate(intake.rows.get(q.uid), q.ca, roster.players, Math.random, q),
   edit(q) {
     const result = q.intake ? intake.edit(q.id, q.values) : roster.edit(q)
     return { ...result, editCount: roster.changes.size + intake.changes.size }

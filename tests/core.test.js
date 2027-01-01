@@ -211,3 +211,50 @@ test('value index supports both sort directions, ranges and stable edit previews
   assert.equal(r.edit({ id: 1, values: {} }).bargain, first.bargain)
   assert.equal(r.query(q).count, 1)
 })
+
+test('regular player allocation uses stored CA, retains pins and matches the written fifths after repeated edits', () => {
+  const { model } = require('../core/ability')
+  for (const best of [0, 3, 7, 12]) {
+    const r = sample(), p = r.byId.get(3)
+    p.ca = 112
+    p.pa = 164
+    p.best = best
+    p.pos = Array(15).fill(1)
+    p.pos[best] = 20
+    p.attrs[24] = 20
+    for (let i = 0; i < 54; i++) r.bytes[p.p + i] = Math.min(100, p.attrs[i] * 5 + 2)
+    r.bytes.fill(10, p.hidden, p.hidden + 8)
+    const before = r.detail(3)
+    const first = r.allocate({ id: 3, ca: 200 })
+    assert.ok(Math.abs(first.rca - p.ca) <= 1)
+    assert.equal(Object.keys(first.attrs).length, 47)
+    assert.deepEqual(r.detail(3), before)
+    const applied = r.edit({ id: 3, values: first.attrs })
+    const levels = [...applied.attrs]
+    levels[38] = 17
+    levels[58] = 19
+    const next = r.allocate({ id: 3, levels, locked: [24, 25, 38, 58], reserve: 5 })
+    assert.ok(Math.abs(next.rca - 107) <= 1)
+    assert.equal(next.attrs.a38, undefined)
+    assert.equal(next.attrs.a58, undefined)
+    assert.ok(next.attrs.a61 >= 1 && next.attrs.a61 <= 20)
+    const result = r.edit({ id: 3, values: { ...next.attrs, a38: 17, a58: 19 } })
+    const bytes = r.patched()
+    assert.equal(bytes[p.hidden + 4], 19)
+    assert.equal(bytes[p.p + 38], 85)
+    assert.equal(bytes[p.p + 25], 52)
+    assert.equal(model(p.pos).estimate(bytes.subarray(p.p, p.p + 54)), next.rca)
+    assert.equal(r.preview({ id: 3, attrs: result.attrs, value: p.value, withBudget: true }).rca, next.rca)
+    for (const key of ['ca', 'pa', 'value']) assert.equal(result[key], before[key])
+    assert.deepEqual(r.edit({ id: 3, values: {} }).attrs, before.attrs)
+  }
+})
+
+test('regular player allocation rejects invalid requests without staging changes', () => {
+  const r = sample()
+  r.byId.get(1).ca = 100
+  for (const q of [{ id: 99 }, { id: 1, levels: Array(54).fill(10) },
+    { id: 1, locked: [62] }, { id: 1, reserve: 100 }, { id: 1, locked: Array.from({ length: 62 }, (_, i) => i) }])
+    assert.throws(() => r.allocate(q))
+  assert.equal(r.changes.size, 0)
+})

@@ -1092,7 +1092,7 @@ dialog form {
 .file {
   font-variant-numeric: tabular-nums;
 }
-.pinTools, .youthItem {
+.pinTools, .attributeItem {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1100,15 +1100,22 @@ dialog form {
 }
 .pinTools { font-size: 13px; }
 .pinTools input { width: 72px; }
-.editGrid .youthAttr { flex: 1; }
-.editGrid .youthItem .youthAttr input { width: 72px; }
+.editGrid .attributeField { flex: 1; }
+.editGrid .attributeItem .attributeField input { width: 72px; }
 .editGrid .pin { color: var(--sub); cursor: pointer; gap: 4px; }
 .editGrid .pin input { width: 16px; height: 16px; margin: 0; }
-.youthItem:has(:checked) .pin { color: var(--green); font-weight: 600; }
-#scorePreview {
+.attributeItem:has(:checked) .pin { color: var(--green); font-weight: 600; }
+#editPreview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 12px 24px;
+  font-size: 13px;
+  background: #f3f7f7;
   color: var(--green);
-  margin-left: 12px;
 }
+#budgetPreview.over { color: #a34c16; }
 #scoreMode {
   height: 35px;
   padding: 0 8px;

@@ -1,4 +1,5 @@
 'use strict'
+const allocation = require('./allocation')
 const { fold } = require('./player-names')
 const { rate, compile } = require('./ratings')
 const { check } = require('./archive')
@@ -280,11 +281,22 @@ class Roster {
     this.last = null
     return this.detail(id)
   }
-  preview({ id, attrs, value }) {
+  allocationProfile(id) {
+    const p = this.byId.get(id)
+    check(p, '找不到这名球员')
+    return { attrs: p.attrs, best: p.best, ca: p.ca, pos: p.pos, raw: this.bytes.subarray(p.p, p.p + 54) }
+  }
+  allocate(q) {
+    const player = this.allocationProfile(q.id)
+    return allocation.allocate(player, player.ca, this.players, Math.random, q)
+  }
+  preview({ id, attrs, value, withBudget = false }) {
     const player = this.byId.get(id)
     check(id == null || player, '球员记录无效')
     const { score, rawScore } = this.rate(attrs, false, player?.best)
-    return { score, rawScore, ...this.market.evaluate(score, value) }
+    const result = { score, rawScore, ...this.market.evaluate(score, value) }
+    if (withBudget) result.rca = allocation.budget(this.allocationProfile(id), attrs).rca
+    return result
   }
   edit({ id, values }) {
     const p = this.byId.get(id)

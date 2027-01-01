@@ -31,8 +31,16 @@ async function verify(file) {
     await call('save', first)
     await assert.rejects(call('save', first))
     const id = (await call('query', {})).rows[0].eid
-    const a38 = (await call('detail', id)).attrs[38] === 20 ? 18 : 20
-    assert.equal((await call('edit', { id, values: { a38 } })).editCount, 2)
+    const originalPlayer = await call('detail', id)
+    const pinned = [...originalPlayer.attrs]
+    pinned[38] = pinned[38] === 20 ? 18 : 20
+    pinned[58] = 19
+    const roll = await call('allocate', { id, levels: pinned, locked: [24, 25, 38, 58], reserve: 3 })
+    assert.equal(roll.attrs.a58, undefined)
+    assert.ok(Math.abs(roll.rca + 3 - originalPlayer.ca) <= 1)
+    const values = { ...roll.attrs, a38: pinned[38], a58: pinned[58] }
+    const applied = await call('edit', { id, values })
+    assert.equal(applied.editCount, 2)
     await call('save', both)
     for (const copy of [first, both]) {
       const raw = fs.readFileSync(copy)
@@ -49,7 +57,13 @@ async function verify(file) {
       assert.equal(rows[0].attrs[44], 18)
       assert.deepEqual(rows.slice(1), intake.slice(1))
       assert.deepEqual(rows[0], { ...intake[0], attrs: youth.attrs, ca: 95, pa: 191 })
-      if (copy === both) assert.equal((await call('detail', id)).attrs[38], a38)
+      const read = await call('detail', id)
+      for (const key of ['ca', 'pa', 'value']) assert.equal(read[key], originalPlayer[key])
+      assert.deepEqual(read.attrs, copy === both ? applied.attrs : originalPlayer.attrs)
+      if (copy === both) {
+        const preview = await call('preview', { id, attrs: read.attrs, value: read.value, withBudget: true })
+        assert.equal(preview.rca, roll.rca)
+      }
     }
     assert.ok(original.equals(fs.readFileSync(file)))
     console.log('OK', intake.length, 'youth, sample CA', sampleCA, entries.length, 'members')
