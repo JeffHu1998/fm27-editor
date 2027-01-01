@@ -7,7 +7,7 @@ const { open, saveCopy, check } = require('./archive')
 const { currency } = require('./currency')
 const { compile } = require('./ratings')
 const { parse } = require('./reader')
-const { regeneration, IntakeEdits, allocate } = require('./intake')
+const { regeneration, IntakeEdits, allocate, budget } = require('./intake')
 const { Roster } = require('./roster')
 const { humanManager, managedSquad, importLists } = require('./collections')
 const { exportList } = require('./export-list')
@@ -97,7 +97,11 @@ const handlers = {
   },
   detail: (id) => roster.detail(id),
   preview: (q) => roster.preview(q),
-  allocate: ({ uid, ca }) => allocate(intake.rows.get(uid), ca, roster.players),
+  youthBudget({ uid, levels, reserve }) {
+    const { rca } = budget(intake.rows.get(uid), levels, reserve)
+    return rca
+  },
+  allocate: q => allocate(intake.rows.get(q.uid), q.ca, roster.players, Math.random, q),
   edit(q) {
     const result = q.intake ? intake.edit(q.id, q.values) : roster.edit(q)
     return { ...result, editCount: roster.changes.size + intake.changes.size }

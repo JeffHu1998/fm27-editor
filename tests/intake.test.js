@@ -120,5 +120,66 @@ test('allocation samples the same position near target CA and skips feet and hid
   for (const i of [24, 25, 41, 44, 47, 48, 49]) assert.ok(!('a' + i in attrs))
   assert.ok(Object.values(attrs).every(v => Number.isInteger(v) && v >= 1 && v <= 20))
   assert.throws(() => allocate(p, 0, pool))
-  assert.throws(() => allocate(p, 80, []))
+  assert.ok(Math.abs(allocate(p, 80, []).rca - 80) <= 1)
+})
+
+test('RCA reproduces community examples for feet, familiarity and position combinations', () => {
+  const { model } = require('../core/ability')
+  const raw = Array(54).fill(65), pos = Array(15).fill(1)
+  raw[24] = 100
+  raw[25] = 50
+  pos[12] = 20
+  assert.equal(model(pos).estimate(raw), 135)
+  raw[25] = 100
+  assert.equal(model(pos).estimate(raw), 151)
+  raw[25] = 50
+  pos[3] = 20
+  assert.equal(model(pos).cost, 25)
+  assert.equal(model(pos).estimate(raw), 144)
+  pos[3] = 1
+  pos[12] = 15
+  assert.equal(model(pos).estimate(raw), 130)
+  for (const i of [41, 44, 47, 48, 49]) raw[i] = 100
+  assert.equal(model(pos).estimate(raw), 130)
+})
+
+test('allocation accounts for locked inputs, custom reserve and raw fifths across all positions', () => {
+  const { allocate, budget, IntakeEdits } = require('../core/intake')
+  for (let slot = 0; slot < 15; slot++) {
+    const data = sample()
+    data[start + 30] = 1
+    data[start + 27 + slot] = 20
+    data[start + 42 + 25] = 100
+    const [p] = decode(data)
+    const levels = [...p.attrs]
+    levels[38] = 19
+    levels[44] = 16
+    const locked = [24, 25, 38, 44]
+    for (const ca of [55, 117, 200]) {
+      const q = { levels, locked, reserve: 5 }
+      const { attrs, rca } = allocate(p, ca, [], () => .35, q)
+      assert.ok(Math.abs(rca + 5 - ca) <= 1)
+      for (const i of locked) assert.ok(!('a' + i in attrs))
+      assert.ok('a47' in attrs)
+      const edits = new IntakeEdits([p])
+      edits.edit(p.uid, { ...attrs, a38: 19, a44: 16, ca, pa: 200 })
+      const [after] = decode(edits.patched(data))
+      assert.equal(after.attrs[38], 19)
+      assert.equal(after.attrs[44], 16)
+      assert.equal(budget(after, after.attrs).rca, rca)
+    }
+  }
+})
+
+test('infeasible rolls do not mutate inputs', () => {
+  const { allocate } = require('../core/intake')
+  const [p] = decode(sample())
+  const levels = Array(54).fill(20)
+  const locked = levels.map((_, i) => i)
+  const roll = reserve => allocate(p, 60, [], Math.random, { locked, levels, reserve })
+  assert.throws(() => roll(0), /全部属性/)
+  locked.pop()
+  assert.throws(() => roll(0), /原输入/)
+  assert.throws(() => roll(60), /低于/)
+  assert.deepEqual(levels, Array(54).fill(20))
 })

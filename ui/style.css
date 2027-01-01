@@ -1092,6 +1092,19 @@ dialog form {
 .file {
   font-variant-numeric: tabular-nums;
 }
+.pinTools, .youthItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pinTools { font-size: 13px; }
+.pinTools input { width: 72px; }
+.editGrid .youthAttr { flex: 1; }
+.editGrid .youthItem .youthAttr input { width: 72px; }
+.editGrid .pin { color: var(--sub); cursor: pointer; gap: 4px; }
+.editGrid .pin input { width: 16px; height: 16px; margin: 0; }
+.youthItem:has(:checked) .pin { color: var(--green); font-weight: 600; }
 #scorePreview {
   color: var(--green);
   margin-left: 12px;

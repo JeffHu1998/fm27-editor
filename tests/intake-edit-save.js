@@ -17,8 +17,15 @@ async function verify(file) {
     const { intake } = await call('load', file)
     assert.ok(intake.length)
     const { uid } = intake[0]
-    const { attrs, sampleCA } = await call('allocate', { uid, ca: 95 })
-    const youth = await call('edit', { id: uid, intake: true, values: { ...attrs, ca: 95, pa: 191, a53: 19 } })
+    const levels = [...intake[0].attrs]
+    levels[44] = 18
+    levels[53] = 19
+    const { attrs, sampleCA, rca } = await call('allocate', {
+      uid, ca: 95, levels, locked: [24, 25, 44, 53], reserve: 4,
+    })
+    assert.ok(Math.abs(rca - 91) <= 1)
+    assert.equal(attrs.a44, undefined)
+    const youth = await call('edit', { id: uid, intake: true, values: { ...attrs, ca: 95, pa: 191, a53: 19, a44: 18 } })
     assert.equal(youth.editCount, 1)
     const first = path.join(dir, 'first.fm'), both = path.join(dir, 'both.fm')
     await call('save', first)
@@ -38,6 +45,8 @@ async function verify(file) {
         assert.ok(original.subarray(e.start, e.start + e.length).equals(raw.subarray(n.start, n.start + n.length)))
       })
       const rows = (await call('load', copy)).intake
+      assert.equal(await call('youthBudget', { uid, levels: rows[0].attrs }), rca)
+      assert.equal(rows[0].attrs[44], 18)
       assert.deepEqual(rows.slice(1), intake.slice(1))
       assert.deepEqual(rows[0], { ...intake[0], attrs: youth.attrs, ca: 95, pa: 191 })
       if (copy === both) assert.equal((await call('detail', id)).attrs[38], a38)

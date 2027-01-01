@@ -430,12 +430,25 @@ function editDialog(target, onIntake) {
   $('restore').disabled = !target.changed
   $('editTitle').textContent = '编辑 · ' + person.name
   $('scorePreview').textContent = youth ? '' : `评分 ${scoreText(person)}　性价比 ${bargainText(person)}`
-  let version = 0
+  const session = editTarget
+  let version = 0, youthInput
+  function showBudget(rca, q) {
+    const left = q.ca - q.reserve - rca
+    $('scorePreview').textContent = 'RCA ' + rca + (q.reserve ? ' + 预留 ' + q.reserve : '') +
+      (left === 0 ? ' · 已平衡' : left > 0 ? ' · 剩余 ' + left : ' · 超出 ' + -left)
+  }
   $('editFields').oninput = async () => {
     const seq = ++version
     const fields = $('editForm').elements
     if (youth) {
-      $('scorePreview').textContent = fields.ca.valueAsNumber > fields.pa.valueAsNumber ? 'CA 不能高于 PA' : ''
+      const q = youthInput()
+      if (!$('editForm').checkValidity() || q.ca > fields.pa.valueAsNumber || q.reserve >= q.ca) {
+        $('scorePreview').textContent = q.ca > fields.pa.valueAsNumber ? 'CA 不能高于 PA' :
+          q.reserve >= q.ca ? '预留须低于 CA' : '请检查输入范围'
+        return
+      }
+      const rca = await call('youthBudget', q)
+      if (seq === version && editTarget === session) showBudget(rca, q)
       return
     }
     const levels = person.attrs.map((_, i) => fields['a' + i].valueAsNumber)
@@ -454,7 +467,7 @@ function editDialog(target, onIntake) {
         `评分 ${scoreText(person)} → ${scoreText(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
   }
   const intro = youth
-    ? '<p class="note">随机分配参考存档中同位置、接近所填 CA 的球员，保留惯用脚和隐藏属性。近似模拟，非游戏原版算法。应用后请另存副本并保留原档。</p>'
+    ? '<p class="note">勾选「固定」保留当前输入。随机分配按位置、双脚和全部固定值估算 RCA。五项隐藏属性原权重为 0，可手动预留额外 CA。预留仅影响分配，不修改存档 CA。</p><div class="pinTools"><label>隐藏属性预留 CA <input id="reserve" type="number" min="0" max="199" required></label><button type="button" id="clearPins"></button></div>'
     : '<p class="note">属性可填 1–20。点「应用修改」后，用「另存副本」保存。副本尚未在游戏中验证，请保留原档。</p>'
   const primary = youth
     ? '<h3>能力 · 1–200</h3>' + ['ca', 'pa'].map(k =>
@@ -476,15 +489,20 @@ function editDialog(target, onIntake) {
            .join(''),
      )
      .join('')}</div>`
+  if (youth) {
+    youthInput = youthControls(person)
+    $('editFields').oninput()
+  }
   $('randomize').onclick = async () => {
-    const fields = $('editForm').elements
-    const ca = fields.ca.valueAsNumber
-    if (!fields.ca.reportValidity()) return
+    if (!$('editForm').reportValidity()) return
+    const q = youthInput()
+    if (q.ca > $('editForm').elements.pa.valueAsNumber) return notice('CA 不能高于 PA')
     const seq = ++version
-    const result = await call('allocate', { uid: person.uid, ca })
-    if (seq !== version || editTarget.uid !== person.uid || !$('editor').open) return
+    const result = await call('allocate', q)
+    if (seq !== version || editTarget !== session || !$('editor').open) return
+    const fields = $('editForm').elements
     for (const [key, value] of Object.entries(result.attrs)) fields[key].value = value
-    $('scorePreview').textContent = '参考样本 CA ' + result.sampleCA.join(' / ')
+    showBudget(result.rca, q)
   }
   $('editor').showModal()
   $('editFields').scrollTop = 0

@@ -16,7 +16,8 @@ function regeneration(raw, entries) {
 }
 
 const RECORD = 164
-const offsets = new WeakMap()
+const { model } = require('./ability')
+const records = new WeakMap()
 
 // From February onward the same preview can be followed by additional
 // variable-length ID lists, then a vector of country/date/flag rows.
@@ -77,7 +78,7 @@ function decodeIntake(data, club, date, lookup) {
     const attrs = Array.from(raw, v => Math.max(1, Math.round(v / 5)))
     result.push({ uid: id, name, birth, age, nation: nations[country] ?? '地区 ' + country,
       height, ca, pa, best: pos.indexOf(20), attrs })
-    offsets.set(result.at(-1), i)
+    records.set(result.at(-1), { offset: i, raw, pos })
   }
   return result
 }
@@ -113,7 +114,7 @@ class IntakeEdits {
     if (!this.changes.size) return
     const copy = Buffer.from(data)
     for (const [uid, changes] of this.changes) {
-      const offset = offsets.get(this.rows.get(uid))
+      const offset = records.get(this.rows.get(uid))?.offset
       check(Number.isInteger(offset) && data.readUInt32LE(offset + 160) === uid, '无法定位青训球员')
       for (const [key, v] of Object.entries(changes)) {
         if (key === 'ca' || key === 'pa') copy.writeUInt16LE(v, offset + (key === 'ca' ? 139 : 141))
@@ -124,23 +125,93 @@ class IntakeEdits {
   }
 }
 
-// Blend two real profiles near the requested CA, preferring young players.
-// Keep foot strength and hidden traits out of the allocation.
-function allocate(player, ca, players, random = Math.random) {
-  check(player && Number.isInteger(ca) && ca >= 1 && ca <= 200, '请输入有效的 CA')
-  const distance = p => Math.abs(p.ca - ca) + Math.max(0, p.age - 19) * 0.6
-  const candidates = players.filter(p => p.best === player.best && p.ca > 0)
-    .sort((a, b) => distance(a) - distance(b)).slice(0, 24)
-  check(candidates.length, '没有同位置样本，请手动填写属性')
-  const draw = () => candidates[Math.floor(random() * candidates.length)]
-  const a = draw(), b = draw()
-  const attrs = {}
-  for (let i = 0; i < 54; i++) {
-    if ([24, 25, 41, 44, 47, 48, 49].includes(i)) continue
-    const level = (2 * a.attrs[i] + b.attrs[i]) / 3
-    attrs['a' + i] = Math.max(1, Math.min(20, Math.round(level + random() * 2 - 1)))
-  }
-  return { attrs, sampleCA: [a.ca, b.ca] }
+const defaults = [24, 25, 41, 44, 47, 48, 49]
+
+function budget(player, levels, reserve = 0) {
+  const record = records.get(player)
+  check(record && Array.isArray(levels) && levels.length === 54 &&
+    Array.from(levels).every(v => Number.isInteger(v) && v >= 1 && v <= 20), '请填写全部 54 项属性（1–20）')
+  check(Number.isInteger(reserve) && reserve >= 0 && reserve < 200, '隐藏预留须为 0–199 的整数')
+  const { estimate, paid } = model(record.pos)
+  // Match IntakeEdits.patched exactly, including original fifths on unchanged fields.
+  const score = values => estimate(values.map((v, i) => v === player.attrs[i] ? record.raw[i] : v * 5))
+  return { score, paid, rca: score(levels), reserve }
 }
 
-module.exports = { regeneration, decodeIntake, IntakeEdits, allocate }
+function allocate(player, ca, players, random = Math.random, options = {}) {
+  check(player && Number.isInteger(ca) && ca >= 1 && ca <= 200, '请输入有效的 CA')
+  const { levels = player.attrs, locked = defaults, reserve = 0 } = options
+  const { score, paid } = budget(player, levels, reserve)
+  check(Array.isArray(locked) && locked.every(i => Number.isInteger(i) && i >= 0 && i < 54), '固定属性无效')
+  const fixed = new Set(locked)
+  const target = ca - reserve
+  check(target > 0, '隐藏预留须低于目标 CA')
+  check(fixed.size < 54, '已固定全部属性，请先取消部分固定')
+
+  // Sample a realistic shape, then fit its paid attributes to the full nonlinear budget.
+  const distance = p => Math.abs(p.ca - target) + Math.max(0, p.age - 19) * 0.6
+  const candidates = players.filter(p => p.best === player.best && p.ca > 0)
+    .sort((a, b) => distance(a) - distance(b)).slice(0, 24)
+  const draw = () => candidates[Math.floor(random() * candidates.length)] || player
+  const a = draw(), b = draw()
+  const values = levels.map((v, i) => {
+    if (fixed.has(i)) return v
+    const level = (2 * a.attrs[i] + b.attrs[i]) / 3
+    return Math.max(1, Math.min(20, Math.round(level + random() * 2 - 1)))
+  })
+  const adjustable = paid.filter(i => !fixed.has(i))
+  // A natural foot remains at full strength when the pair is randomized.
+  const freeFeet = [24, 25].filter(i => !fixed.has(i))
+  if (freeFeet.length) {
+    const strong = freeFeet.length === 2 ? (levels[24] >= levels[25] ? 24 : 25) : freeFeet[0]
+    const weak = 49 - strong
+    if (!fixed.has(weak) || levels[weak] < 20) values[strong] = 20
+    else adjustable.push(strong)
+    if (!fixed.has(weak)) {
+      values[weak] = Math.min(a.attrs[24], a.attrs[25])
+      adjustable.push(weak)
+    }
+  }
+
+  // Search the ordered sequence of single-level increases. Equal offsets are
+  // shuffled so repeated rolls don't always favour the first attribute.
+  const steps = []
+  for (const i of adjustable) {
+    for (let v = 2; v <= 20; v++) steps.push({ i, v, order: v - values[i] + random() })
+    values[i] = 1
+  }
+  steps.sort((x, y) => x.order - y.order)
+  function at(n) {
+    const result = values.slice()
+    for (let k = 0; k < n; k++) result[steps[k].i] = steps[k].v
+    return { result, rca: score(result) }
+  }
+  let lo = 0, hi = steps.length
+  let best = at(0)
+  const error = x => Math.abs(x.rca - target)
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const attempt = at(mid)
+    if (error(attempt) <= error(best)) best = attempt
+    if (attempt.rca === target && target !== 1) break
+    if (attempt.rca === target) { lo = mid + 1; continue }
+    if (attempt.rca < target) lo = mid + 1
+    else hi = mid - 1
+  }
+  // Heavy attributes can jump several CA points. Try other increments locally.
+  for (const i of adjustable) {
+    if (!error(best)) break
+    const result = best.result.slice()
+    result[i] += Math.sign(target - best.rca)
+    if (result[i] < 1 || result[i] > 20) continue
+    const attempt = { result, rca: score(result) }
+    if (error(attempt) < error(best)) best = attempt
+  }
+  check(error(best) <= 1, '本次分配最接近的 RCA 为 ' + best.rca + '，目标为 ' + target +
+    '。请减少固定项、调整 CA 或预留额度。原输入已保留。')
+  const attrs = {}
+  best.result.forEach((v, i) => { if (!fixed.has(i)) attrs['a' + i] = v })
+  return { attrs, rca: best.rca, reserve, sampleCA: [a.ca, b.ca] }
+}
+
+module.exports = { regeneration, decodeIntake, IntakeEdits, allocate, budget }
