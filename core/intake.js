@@ -1,9 +1,9 @@
 'use strict'
-const { unpack } = require('./archive')
+const { unpack, check } = require('./archive')
 const { nations } = require('./schema')
 
 // The preview is optional. A missing or incompatible member must never stop a
-// regular roster load. No player offsets from this member are editable.
+// regular roster load.
 function regeneration(raw, entries) {
   const entry = entries.find(e => e.name === 'regeneration_manager.dat')
   if (!entry || entry.size < 21 || entry.size > 32 * 1024 * 1024) return
@@ -16,6 +16,7 @@ function regeneration(raw, entries) {
 }
 
 const RECORD = 164
+const offsets = new WeakMap()
 
 // From February onward the same preview can be followed by additional
 // variable-length ID lists, then a vector of country/date/flag rows.
@@ -76,7 +77,70 @@ function decodeIntake(data, club, date, lookup) {
     const attrs = Array.from(raw, v => Math.max(1, Math.round(v / 5)))
     result.push({ uid: id, name, birth, age, nation: nations[country] ?? '地区 ' + country,
       height, ca, pa, best: pos.indexOf(20), attrs })
+    offsets.set(result.at(-1), i)
   }
   return result
 }
-module.exports = { regeneration, decodeIntake }
+
+class IntakeEdits {
+  constructor(rows) {
+    this.rows = new Map(rows.map(p => [p.uid, p]))
+    this.changes = new Map()
+  }
+  edit(uid, values) {
+    const p = this.rows.get(uid)
+    check(p, '找不到这名青训球员')
+    const attrs = [...p.attrs]
+    const next = { ...p, attrs }
+    const changes = {}
+    for (const [key, v] of Object.entries(values)) {
+      const ability = key === 'ca' || key === 'pa'
+      check(Number.isInteger(v) && v >= 1 && v <= (ability ? 200 : 20), '能力须为 1–200，属性须为 1–20 的整数')
+      if (ability) next[key] = v
+      else {
+        check(/^a(?:[0-9]|[1-4][0-9]|5[0-3])$/.test(key), '无效的青训属性')
+        attrs[Number(key.slice(1))] = v
+      }
+      if (v !== (ability ? p[key] : p.attrs[Number(key.slice(1))])) changes[key] = v
+    }
+    check(next.ca <= next.pa, '当前能力 CA 不能高于潜在能力 PA')
+    const changed = !!Object.keys(changes).length
+    if (changed) this.changes.set(uid, changes)
+    else this.changes.delete(uid)
+    return { ...next, changed, changes }
+  }
+  patched(data) {
+    if (!this.changes.size) return
+    const copy = Buffer.from(data)
+    for (const [uid, changes] of this.changes) {
+      const offset = offsets.get(this.rows.get(uid))
+      check(Number.isInteger(offset) && data.readUInt32LE(offset + 160) === uid, '无法定位青训球员')
+      for (const [key, v] of Object.entries(changes)) {
+        if (key === 'ca' || key === 'pa') copy.writeUInt16LE(v, offset + (key === 'ca' ? 139 : 141))
+        else copy[offset + 42 + Number(key.slice(1))] = v * 5
+      }
+    }
+    return copy
+  }
+}
+
+// Blend two real profiles near the requested CA, preferring young players.
+// Keep foot strength and hidden traits out of the allocation.
+function allocate(player, ca, players, random = Math.random) {
+  check(player && Number.isInteger(ca) && ca >= 1 && ca <= 200, '请输入有效的 CA')
+  const distance = p => Math.abs(p.ca - ca) + Math.max(0, p.age - 19) * 0.6
+  const candidates = players.filter(p => p.best === player.best && p.ca > 0)
+    .sort((a, b) => distance(a) - distance(b)).slice(0, 24)
+  check(candidates.length, '没有同位置样本，请手动填写属性')
+  const draw = () => candidates[Math.floor(random() * candidates.length)]
+  const a = draw(), b = draw()
+  const attrs = {}
+  for (let i = 0; i < 54; i++) {
+    if ([24, 25, 41, 44, 47, 48, 49].includes(i)) continue
+    const level = (2 * a.attrs[i] + b.attrs[i]) / 3
+    attrs['a' + i] = Math.max(1, Math.min(20, Math.round(level + random() * 2 - 1)))
+  }
+  return { attrs, sampleCA: [a.ca, b.ca] }
+}
+
+module.exports = { regeneration, decodeIntake, IntakeEdits, allocate }

@@ -201,6 +201,7 @@ const actions = {
     }
   },
   query: (q) => request('query', q),
+  allocate: (q) => request('allocate', q),
   preview: (q) => request('preview', q),
   plan: (q) => request('plan', q),
   detail: (id) => request('detail', id),

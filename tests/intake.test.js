@@ -90,3 +90,35 @@ test('winter ID lists can grow while the preview stays the same', () => {
   winter.writeUInt32LE(0xffffffff, end + 9)
   assert.deepEqual(decode(winter), [])
 })
+
+test('intake edits preserve untouched fifths and reject invalid updates atomically', () => {
+  const { IntakeEdits } = require('../core/intake')
+  const data = sample(), rows = decode(data), edits = new IntakeEdits(rows)
+  const id = rows[0].uid
+  edits.edit(id, { ca: 90, pa: 190, a0: 1, a1: 8, a53: 19 })
+  for (const values of [{ ca: 152 }, { pa: 201 }, { ca: 0 }, { a0: 1.5 }, { a54: 5 }, { a01: 2 }, { value: 2 }])
+    assert.throws(() => edits.edit(id, values))
+  assert.throws(() => edits.edit(999, {}))
+  const expected = sample()
+  expected[start + 139] = 90
+  expected[start + 141] = 190
+  expected[start + 95] = 95
+  assert.deepEqual(edits.patched(data), expected)
+  assert.deepEqual(data, sample())
+  assert.equal(edits.edit(id, {}).changed, false)
+  assert.equal(edits.patched(data), undefined)
+})
+
+test('allocation samples the same position near target CA and skips feet and hidden traits', () => {
+  const { allocate } = require('../core/intake')
+  const p = decode(sample())[0]
+  const pool = Array.from({ length: 30 }, (_, i) => ({ ...p, ca: 50 + i }))
+  pool.push({ ...p, best: 0, ca: 80 })
+  const { attrs, sampleCA } = allocate(p, 80, pool, () => 0)
+  assert.deepEqual(sampleCA, [79, 79])
+  assert.equal(Object.keys(attrs).length, 47)
+  for (const i of [24, 25, 41, 44, 47, 48, 49]) assert.ok(!('a' + i in attrs))
+  assert.ok(Object.values(attrs).every(v => Number.isInteger(v) && v >= 1 && v <= 20))
+  assert.throws(() => allocate(p, 0, pool))
+  assert.throws(() => allocate(p, 80, []))
+})

@@ -277,7 +277,7 @@ function renderList(result) {
   $('page').textContent = '/ ' + num(Math.ceil(count / 80))
   $('prev').disabled = page === 0
   $('next').disabled = (page + 1) * 80 >= count
-  $('save').disabled = !result.changes
+  $('save').disabled = !result.changes && !meta.intake?.some(p => p.changed)
   $('edited').hidden = !result.changes && !query.edited
   $('edited').textContent = (query.edited ? '显示全部' : '已修改') + ' · ' + result.changes
   $('edited').classList.toggle('active', query.edited)
@@ -422,16 +422,22 @@ async function applyFilter(e) {
   refresh()
 }
 let editTarget
-function editDialog(target) {
-  editTarget = target
+function editDialog(target, onIntake) {
+  const youth = !!onIntake
+  $('randomize').hidden = !youth
+  editTarget = { ...target, onIntake }
   const person = target
   $('restore').disabled = !target.changed
   $('editTitle').textContent = '编辑 · ' + person.name
-  $('scorePreview').textContent = `评分 ${scoreText(person)}　性价比 ${bargainText(person)}`
+  $('scorePreview').textContent = youth ? '' : `评分 ${scoreText(person)}　性价比 ${bargainText(person)}`
   let version = 0
   $('editFields').oninput = async () => {
     const seq = ++version
     const fields = $('editForm').elements
+    if (youth) {
+      $('scorePreview').textContent = fields.ca.valueAsNumber > fields.pa.valueAsNumber ? 'CA 不能高于 PA' : ''
+      return
+    }
     const levels = person.attrs.map((_, i) => fields['a' + i].valueAsNumber)
     if (levels.some((n) => !Number.isInteger(n) || n < 1 || n > 20)) {
       $('scorePreview').textContent = '属性须为 1–20 的整数'
@@ -447,16 +453,22 @@ function editDialog(target) {
       $('scorePreview').textContent =
         `评分 ${scoreText(person)} → ${scoreText(next)}　性价比 ${bargainText(person)} → ${bargainText({ ...next, value })}`
   }
-  $('editFields').innerHTML =
-    `<p class="note">属性可填 1–20。点「应用修改」后，用「另存副本」保存。副本尚未在游戏中验证，请保留原档。</p>
-   <div class="editGrid"><label>身价（${meta.currency.name}）<input type="number" min="0" max="${localAmount(300000000)}" name="value" value="${localAmount(person.value) ?? ''}" ${person.value == null || person.value > 300000000 ? 'disabled title="身价未知或超过可编辑范围"' : 'required'}></label>
-   ${Object.entries(schema.groups)
+  const intro = youth
+    ? '<p class="note">随机分配参考存档中同位置、接近所填 CA 的球员，保留惯用脚和隐藏属性。近似模拟，非游戏原版算法。应用后请另存副本并保留原档。</p>'
+    : '<p class="note">属性可填 1–20。点「应用修改」后，用「另存副本」保存。副本尚未在游戏中验证，请保留原档。</p>'
+  const primary = youth
+    ? '<h3>能力 · 1–200</h3>' + ['ca', 'pa'].map(k =>
+      '<label>' + (k === 'ca' ? '当前能力 CA' : '潜在能力 PA') +
+      '<input type="number" required min="1" max="200" name="' + k + '" value="' + person[k] + '"></label>').join('')
+    : `<label>身价（${meta.currency.name}）<input type="number" min="0" max="${localAmount(300000000)}" name="value" value="${localAmount(person.value) ?? ''}" ${person.value == null || person.value > 300000000 ? 'disabled title="身价未知或超过可编辑范围"' : 'required'}></label>`
+  $('editFields').innerHTML = intro + '<div class="editGrid">' + primary +
+   `${Object.entries(schema.groups)
      .map(
        ([k, ids]) =>
          '<h3>' +
          k +
          '</h3>' +
-         ids
+         ids.filter(i => i < person.attrs.length)
            .map(
              (i) =>
                `<label>${schema.names[i]}<input name="a${i}" type="number" required min="1" max="20" value="${person.attrs[i]}"></label>`,
@@ -464,10 +476,28 @@ function editDialog(target) {
            .join(''),
      )
      .join('')}</div>`
+  $('randomize').onclick = async () => {
+    const fields = $('editForm').elements
+    const ca = fields.ca.valueAsNumber
+    if (!fields.ca.reportValidity()) return
+    const seq = ++version
+    const result = await call('allocate', { uid: person.uid, ca })
+    if (seq !== version || editTarget.uid !== person.uid || !$('editor').open) return
+    for (const [key, value] of Object.entries(result.attrs)) fields[key].value = value
+    $('scorePreview').textContent = '参考样本 CA ' + result.sampleCA.join(' / ')
+  }
   $('editor').showModal()
   $('editFields').scrollTop = 0
 }
 async function edit(values) {
+  if (editTarget.onIntake) {
+    const target = editTarget
+    const result = await call('edit', { intake: true, id: target.uid, values })
+    $('editor').close()
+    target.onIntake(result)
+    $('save').disabled = !result.editCount
+    return
+  }
   const id = editTarget.eid
   if (values.value != null) values.value = storedAmount(values.value, editTarget.value, 300000000)
   await call('edit', { id, values })

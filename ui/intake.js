@@ -1,9 +1,11 @@
 'use strict'
 
-// Keep pre-intake records separate from editable players.
+
 function updateIntake({ intake }) {
   const n = intake?.length || 0
   $('showIntake').textContent = n ? '青训预览 ' + n : '青训预览'
+  const changed = intake?.filter(p => p.changed).length
+  if (changed) $('showIntake').textContent += ' · 已改 ' + changed
   $('showIntake').classList.toggle('available', n > 0)
 }
 
@@ -39,11 +41,17 @@ function openIntake({ intake = [], team, date }) {
       'CA ' + player.ca, 'PA ' + player.pa].filter(Boolean)
     const skills = Object.entries(schema.groups).map(([title, ids]) => {
       const known = ids.filter(i => player.attrs[i] != null)
-      return known.length ? group(title, known, { attrs: player.attrs, changes: {} }) : ''
+      return known.length ? group(title, known, { attrs: player.attrs, changes: player.changes || {} }) : ''
     })
     detail.innerHTML =
-      '<h3>' + esc(player.name) + '</h3><small>UID ' + player.uid + '</small><p>' + esc(bio.join(' · ')) + '</p>' +
+      '<button id="editYouth">编辑青训球员</button><h3>' + esc(player.name) + '</h3><small>UID ' + player.uid + '</small><p>' + esc(bio.join(' · ')) + '</p>' +
       '<div class="attrGrid">' + skills.join('') + '</div>'
+    $('editYouth').onclick = () => editDialog(player, result => {
+      Object.assign(player, result)
+      updateIntake(meta)
+      render()
+      $('intakeRows').querySelector('.selected').scrollIntoView({ block: 'nearest' })
+    })
     detail.scrollTop = 0
   }
   function render() {
@@ -70,7 +78,7 @@ function openIntake({ intake = [], team, date }) {
       head.append(th)
     }
     $('intakeRows').innerHTML = rows.map(p =>
-      '<tr><td><button>' + esc(p.name) + '</button></td><td>' + p.age +
+      '<tr><td><button>' + (p.changed ? '✎ ' : '') + esc(p.name) + '</button></td><td>' + p.age +
       '</td><td>' + esc(schema.positions[p.best]) + '</td><td>' + p.ca + '</td><td>' + p.pa + '</td></tr>'
     ).join('')
     Array.from($('intakeRows').children).forEach((tr, i) => {

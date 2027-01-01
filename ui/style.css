@@ -1334,6 +1334,13 @@ input[type=checkbox] { height: auto; vertical-align: middle; accent-color: var(-
 }
 #intakeBody button:hover, #intakeHead [aria-sort] { color: var(--green); }
 #intakeDetail { border-left: 1px solid var(--line); padding: 20px 24px; }
+#intakeBody #editYouth {
+  float: right;
+  background: var(--green);
+  color: white;
+  padding: 8px 14px;
+  border-radius: 6px;
+}
 #intakeDetail h3 { margin: 0; }
 #intakeDetail > small { color: var(--sub); user-select: text; }
 #intakeDetail p { color: var(--sub); margin: 5px 0 18px; }

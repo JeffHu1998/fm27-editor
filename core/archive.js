@@ -76,10 +76,17 @@ function open(data) {
   check(bytes.length === db.size && bytes.toString('ascii', 2, 6) === 'tad.')
   return { ...meta, bytes }
 }
-// Only the database frame changes. Preserve every other compressed member verbatim.
-function saveCopy(data, bytes, file) {
+// Preserve every other compressed member verbatim.
+function saveCopy(data, bytes, file, youth) {
   const { db, manifest, entries, end } = index(data)
-  check(bytes.length === db.size)
+  check(bytes || youth, '尚未修改数据')
+  const replacements = new Map()
+  if (bytes) replacements.set(db, bytes)
+  if (youth) {
+    const matches = entries.filter(e => e.name === 'regeneration_manager.dat')
+    check(matches.length === 1, '青训数据缺失或重复')
+    replacements.set(matches[0], youth)
+  }
   const sorted = [...entries].sort((a, b) => a.start - b.start)
   check(sorted.filter(e => e.name === 'game_db.dat').length === 1 &&
     sorted.every((e, i) => !i || e.start >= sorted[i - 1].start + sorted[i - 1].length),
@@ -91,24 +98,25 @@ function saveCopy(data, bytes, file) {
         [z.constants.ZSTD_c_compressionLevel]: 3,
       },
     })
-  const frame = pack(bytes),
-    delta = frame.length - db.length
-  manifest.writeBigUInt64LE(BigInt(frame.length), db.pos + 8)
-  for (const x of entries)
-    if (x.start > db.start) manifest.writeBigUInt64LE(BigInt(x.start - 26 + delta), x.pos)
   const header = Buffer.from(data.subarray(0, 26))
+  const chunks = [header]
+  let delta = 0, cursor = 26
+  for (const entry of sorted) {
+    if (delta) manifest.writeBigUInt64LE(BigInt(entry.start - 26 + delta), entry.pos)
+    const replacement = replacements.get(entry)
+    if (!replacement) continue
+    check(replacement.length === entry.size)
+    const frame = pack(replacement)
+    chunks.push(data.subarray(cursor, entry.start), frame)
+    cursor = entry.start + entry.length
+    manifest.writeBigUInt64LE(BigInt(frame.length), entry.pos + 8)
+    delta += frame.length - entry.length
+  }
   header.writeBigUInt64LE(BigInt(end - 18 + delta), 9)
-  const tail = pack(manifest)
+  chunks.push(data.subarray(cursor, end), pack(manifest))
   const fd = fs.openSync(file, 'wx')
   try {
-    for (const chunk of [
-      header,
-      data.subarray(26, db.start),
-      frame,
-      data.subarray(db.start + db.length, end),
-      tail,
-    ])
-      fs.writeFileSync(fd, chunk)
+    for (const chunk of chunks) fs.writeFileSync(fd, chunk)
     fs.fsyncSync(fd)
   } finally {
     fs.closeSync(fd)

@@ -7,7 +7,7 @@ const { open, saveCopy, check } = require('./archive')
 const { currency } = require('./currency')
 const { compile } = require('./ratings')
 const { parse } = require('./reader')
-const { regeneration } = require('./intake')
+const { regeneration, IntakeEdits, allocate } = require('./intake')
 const { Roster } = require('./roster')
 const { humanManager, managedSquad, importLists } = require('./collections')
 const { exportList } = require('./export-list')
@@ -15,7 +15,7 @@ const { savedCandidates } = require('./candidates')
 const { englishNames, findDatabase } = require('./game-db')
 const { startNames } = require('./name-worker')
 const { applyEnglish } = require('./player-names')
-let roster, data
+let roster, data, youth, intake
 const handlers = {
   async load(input) {
     const file = typeof input === 'string' ? input : input.file
@@ -29,7 +29,9 @@ const handlers = {
     try {
       raw = fs.readFileSync(file)
       archive = open(raw)
-      parsed = parse(archive.bytes, scoring, humanManager(raw, archive.entries), regeneration(raw, archive.entries))
+      youth = regeneration(raw, archive.entries)
+      parsed = parse(archive.bytes, scoring, humanManager(raw, archive.entries), youth)
+      intake = new IntakeEdits(parsed.intake)
       const lookup = names?.lookup(parsed.players)
       roster = new Roster(parsed.players, archive.bytes, scoring)
       originals = await lookup
@@ -95,16 +97,23 @@ const handlers = {
   },
   detail: (id) => roster.detail(id),
   preview: (q) => roster.preview(q),
-  edit: (q) => roster.edit(q),
+  allocate: ({ uid, ca }) => allocate(intake.rows.get(uid), ca, roster.players),
+  edit(q) {
+    const result = q.intake ? intake.edit(q.id, q.values) : roster.edit(q)
+    return { ...result, editCount: roster.changes.size + intake.changes.size }
+  },
   plan: (q) => roster.plan(q),
   save(file) {
     check(!fs.existsSync(file), '文件已存在，请换个文件名。')
-    const patched = roster.patched()
+    const patched = roster.changes.size ? roster.patched() : null
+    const preview = intake.patched(youth)
     const temp = path.join(process.argv[2], '.fm27-' + randomUUID() + '.tmp')
     try {
-      saveCopy(data, patched, temp)
-      const result = open(fs.readFileSync(temp))
-      check(result.bytes.equals(patched), '副本校验失败，未创建文件。')
+      saveCopy(data, patched, temp, preview)
+      const raw = fs.readFileSync(temp)
+      const result = open(raw)
+      if (preview) check(regeneration(raw, result.entries)?.equals(preview), '青训副本校验失败')
+      check(result.bytes.equals(patched || roster.bytes), '副本校验失败，未创建文件。')
       fs.copyFileSync(temp, file, fs.constants.COPYFILE_EXCL)
       return file
     } finally {
